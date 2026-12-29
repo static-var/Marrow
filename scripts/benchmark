@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+build-brief ./gradlew :benchmarks:prepareJvmBenchmark :benchmarks:linkReleaseExecutableMacosArm64
+echo "Kotlin/JVM vs Blood (JNI)"
+java -Djava.library.path=build/blood/jvm -cp 'benchmarks/build/runtime:benchmarks/build/runtime/*' \
+    dev.staticvar.marrow.bench.BenchmarkKt | tee benchmarks/build/jvm.csv
+echo "Kotlin/Native vs Blood (cinterop)"
+benchmarks/build/bin/macosArm64/releaseExecutable/benchmarks.kexe | tee benchmarks/build/macos.csv
