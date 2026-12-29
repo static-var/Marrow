@@ -20,6 +20,14 @@ JNIEXPORT void JNICALL Java_dev_staticvar_marrow_Bindings_grayscale(
     JNIEnv *env, jobject self, jbyteArray rgb, jint offset, jbyteArray gray
 ) {
     jsize pixels = (*env)->GetArrayLength(env, gray);
+    jsize bytes = (*env)->GetArrayLength(env, rgb);
+    if (offset < 0 || offset > bytes || pixels > (bytes - offset) / 3 ||
+        (*env)->IsSameObject(env, rgb, gray)) {
+        jclass error = (*env)->FindClass(env, "java/lang/IllegalArgumentException");
+        if (error) (*env)->ThrowNew(env, error, "Invalid RGB buffers");
+        return;
+    }
+    if (!pixels) return;
     jbyte *src = (*env)->GetByteArrayElements(env, rgb, NULL);
     if (!src) return;
     jbyte *dst = (*env)->GetByteArrayElements(env, gray, NULL);

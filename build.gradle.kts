@@ -33,6 +33,7 @@ kotlin {
         namespace = "dev.staticvar.marrow"
         compileSdk = 36
         minSdk = 28
+        withHostTest {}
         withDeviceTestBuilder { sourceSetTreeName = "test" }.configure {
             instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         }
@@ -63,6 +64,7 @@ kotlin {
         commonTest.dependencies { implementation(kotlin("test")) }
         jvmMain { kotlin.srcDir("src/jniMain/kotlin") }
         getByName("androidMain").kotlin.srcDir("src/jniMain/kotlin")
+        getByName("androidDeviceTest").kotlin.srcDir("src/jvmTest/kotlin")
         getByName("androidDeviceTest").dependencies {
             implementation("androidx.test:runner:1.7.0")
             implementation("androidx.test.ext:junit:1.3.0")
