@@ -19,18 +19,20 @@ class MarrowTest {
 
     @Test fun compareRandomPixels() {
         val random = Random(731)
-        for (n in listOf(0, 1, 17, 4096, 349525)) {
-            val input = random.nextBytes(3 * n + 1)
+        for (n in (0..33) + listOf(4096, 349525)) {
+            val input = random.nextBytes(3 * n + 2)
             val original = input.copyOf()
-            val output = ByteArray(n)
-            Marrow.grayscale(input, output, 1)
-            assertContentEquals(original, input)
             fun channel(i: Int) = input[i].toInt() and 255
-            val expected = ByteArray(n) {
-                val i = 1 + 3 * it
-                ((77 * channel(i) + 150 * channel(i + 1) + 29 * channel(i + 2) + 128) shr 8).toByte()
+            for (offset in 0..2) {
+                val output = ByteArray(n)
+                Marrow.grayscale(input, output, offset)
+                assertContentEquals(original, input)
+                val expected = ByteArray(n) {
+                    val i = offset + 3 * it
+                    ((77 * channel(i) + 150 * channel(i + 1) + 29 * channel(i + 2) + 128) shr 8).toByte()
+                }
+                assertContentEquals(expected, output)
             }
-            assertContentEquals(expected, output)
         }
     }
 

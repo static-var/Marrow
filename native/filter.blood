@@ -5,11 +5,12 @@ pub fn divide(a: i32, b: i32) -> i32 { a / b }
 
 @export("marrow_grayscale")
 pub fn grayscale(rgb: [u8], mut gray: [u8]) {
+    let pixels = rgb[0..gray.len() * 3]
     for i in 0..gray.len() {
         let j = i * 3
-        let r = rgb[j].to_u32()
-        let g = rgb[j + 1].to_u32()
-        let b = rgb[j + 2].to_u32()
+        let r = pixels[j].to_u32()
+        let g = pixels[j + 1].to_u32()
+        let b = pixels[j + 2].to_u32()
         gray[i] = ((77 * r + 150 * g + 29 * b + 128) / 256).to_u8()
     }
 }
