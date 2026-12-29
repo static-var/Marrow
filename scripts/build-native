@@ -1,0 +1,40 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+root=$PWD
+out="$root/build/blood/$1"
+mkdir -p "$out"
+target=$1
+emit=staticlib
+lib="$out/libmarrow.a"
+case "$1" in
+    jvm)
+        target=macos-arm64
+        emit=cdylib
+        lib="$out/libmarrow_blood.dylib"
+        ;;
+    android-arm64)
+        export ANDROID_NDK_HOME="${ANDROID_HOME:?}/ndk/30.0.16248370"
+        emit=cdylib
+        mkdir -p "$out/jniLibs/arm64-v8a"
+        lib="$out/jniLibs/arm64-v8a/libmarrow_blood.so"
+        ;;
+esac
+cd native
+"$root/build/toolchain/blood" build marrow --release --emit "$emit" --target "$target" \
+    --rt-prefix marrow_rt --emit-header "$out/marrow.h" -o "$lib"
+case "$1" in
+    jvm)
+        jdk=${JAVA_HOME:-$(/usr/libexec/java_home)}
+        install_name_tool -id @rpath/libmarrow_blood.dylib "$lib"
+        codesign --force --sign - "$lib"
+        clang -O3 -dynamiclib -I"$out" -I"$jdk/include" -I"$jdk/include/darwin" \
+            jni.c "$lib" -Wl,-rpath,@loader_path -o "$out/libmarrow_jni.dylib"
+        ;;
+    android-arm64)
+        bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+        "$bin/aarch64-linux-android28-clang" -O3 -shared -fPIC -I"$out" jni.c \
+            -L"$(dirname "$lib")" -lmarrow_blood -Wl,-z,defs,-z,max-page-size=16384,-soname,libmarrow_jni.so \
+            -o "$(dirname "$lib")/libmarrow_jni.so"
+        ;;
+esac

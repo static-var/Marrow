@@ -1,0 +1,4 @@
+package = dev.staticvar.marrow.c
+headers = checked.h
+headerFilter = checked.h
+staticLibraries = libmarrow.a
