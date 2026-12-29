@@ -28,8 +28,8 @@ case "$1" in
         jdk=${JAVA_HOME:-$(/usr/libexec/java_home)}
         install_name_tool -id @rpath/libmarrow_blood.dylib "$lib"
         codesign --force --sign - "$lib"
-        clang -O3 -dynamiclib -I"$out" -I"$jdk/include" -I"$jdk/include/darwin" \
-            jni.c "$lib" -Wl,-rpath,@loader_path -o "$out/libmarrow_jni.dylib"
+        clang -O3 -dynamiclib -mmacosx-version-min=15.0 -I"$out" -I"$jdk/include" -I"$jdk/include/darwin" \
+            jni.c "$lib" -install_name @rpath/libmarrow_jni.dylib -Wl,-rpath,@loader_path -o "$out/libmarrow_jni.dylib"
         ;;
     android-arm64)
         bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"
