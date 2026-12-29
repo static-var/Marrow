@@ -1,0 +1,24 @@
+package probe
+
+import kotlin.test.*
+
+class ProbeTest {
+    @Test fun keepsAllUnsignedBits() {
+        assertEquals(ULong.MAX_VALUE, Probe.largest())
+        assertEquals(ULong.MAX_VALUE - 1uL, Probe.names(ULong.MAX_VALUE - 1uL, 1, 2, 3))
+    }
+
+    @Test fun parametersMayHaveTheNamesOfCFunctions() {
+        assertEquals(3, Probe.shadow(6, 2))
+        assertFailsWith<ArithmeticException> { Probe.shadow(6, 0) }
+    }
+
+    @Test fun writesTwoOutputs() {
+        val first = ByteArray(1)
+        val second = ByteArray(2)
+        Probe.split(byteArrayOf(1, 2, 3), first, second)
+        assertContentEquals(byteArrayOf(1), first)
+        assertContentEquals(byteArrayOf(2, 3), second)
+        assertFailsWith<IllegalArgumentException> { Probe.split(ByteArray(3), first, first) }
+    }
+}

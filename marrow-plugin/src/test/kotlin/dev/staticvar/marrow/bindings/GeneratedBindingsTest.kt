@@ -1,0 +1,105 @@
+package dev.staticvar.marrow.bindings
+
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import org.gradle.testkit.runner.GradleRunner
+
+private val root = File(System.getProperty("smoke.dir")).apply {
+    deleteRecursively()
+    mkdirs()
+}
+
+/** Builds real Blood packages and calls them through the generated bindings. Requires an Apple silicon Mac. */
+class GeneratedBindingsTest {
+    private val lib = root.resolve("lib")
+    private val javaHome = File(System.getProperty("java.home"))
+    private val clang = listOf(
+        "clang", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-mmacosx-version-min=15.0",
+        "-I$lib", "-I$javaHome/include", "-I$javaHome/include/darwin",
+    )
+
+    @Test fun callsBloodFromTheJvmAndKotlinNative() {
+        prepare(marrow, File(System.getProperty("marrow.native")))
+        prepare(words, File(resource("words").toURI()))
+        prepare(probe, File(resource("probe").toURI()))
+        File(resource("smoke").toURI()).copyRecursively(root, overwrite = true)
+
+        val output = GradleRunner.create()
+            .withProjectDir(root)
+            .withTestKitDir(File(System.getProperty("gradle.home")))
+            .withArguments("jvmTest", "macosArm64Test", "--stacktrace")
+            .forwardOutput()
+            .build().output
+        assertFalse("WARNING in native method" in output, "-Xcheck:jni reported a problem")
+        assertFalse("FATAL ERROR in native method" in output, "-Xcheck:jni reported a problem")
+    }
+
+    @Test fun releasesArraysWhenTheJvmCannotOpenOne() {
+        prepare(words, File(resource("words").toURI()))
+        val harness = root.resolve("allocation_failure").absolutePath
+        run(
+            clang + listOf(
+                File(resource("allocation_failure.c").toURI()).path, source(words), "$lib/libwords_blood.dylib",
+                "-Wl,-rpath,$lib", "-o", harness,
+            ),
+        )
+        assertEquals("ok\n", run(listOf(harness)))
+    }
+
+    @Test fun cCompilerRejectsAHeaderWithOtherTypes() {
+        val directory = root.resolve("other-header")
+        val header = resource("headers/marrow.h").readText()
+        generateBindings(marrow, header).writeTo(directory)
+        directory.resolve("c/marrow.h").writeText(header.replace("int32_t marrow_divide(int32_t a", "int32_t marrow_divide(int64_t a"))
+        val (exit, output) = execute(clang + listOf("-fsyntax-only", "$directory/c/marrow_jni.c"))
+        assertNotEquals(0, exit)
+        assertContains(output, "conflicting types for 'marrow_divide'")
+    }
+
+    private fun source(spec: BindingSpec) = root.resolve("generated/${spec.library}/c/${spec.jniLibrary}.c").path
+
+    /** Builds both Blood libraries, generates the bindings from the emitted header and builds the JNI adapter. */
+    private fun prepare(spec: BindingSpec, packageSource: File) {
+        val source = root.resolve("blood/${spec.library}")
+        packageSource.copyRecursively(source, overwrite = true)
+        lib.mkdirs()
+        val header = lib.resolve(spec.bloodHeader)
+        val shared = "$lib/lib${spec.bloodLibrary}.dylib"
+        for ((emit, output) in listOf("staticlib" to "$lib/${spec.staticLibrary}", "cdylib" to shared)) {
+            run(
+                listOf(
+                    System.getProperty("blood"), "build", spec.library, "--release", "--target", "macos-arm64",
+                    "--emit", emit, "--rt-prefix", spec.runtimePrefix, "--emit-header", header.path, "-o", output,
+                ),
+                source,
+            )
+        }
+        generateBindings(spec, header.readText()).writeTo(root.resolve("generated/${spec.library}"))
+        run(clang + listOf("-dynamiclib", source(spec), shared, "-Wl,-rpath,@loader_path", "-o", "$lib/lib${spec.jniLibrary}.dylib"))
+    }
+
+    private fun run(command: List<String>, directory: File = root): String {
+        val (exit, output) = execute(command, directory)
+        assertEquals(0, exit, "${command.joinToString(" ")}\n$output")
+        return output
+    }
+
+    private fun execute(command: List<String>, directory: File = root): Pair<Int, String> {
+        val log = File.createTempFile("command", ".log")
+        try {
+            val process = ProcessBuilder(command).directory(directory).redirectErrorStream(true).redirectOutput(log).start()
+            if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                process.destroyForcibly()
+                error("Timed out: ${command.joinToString(" ")}")
+            }
+            return process.exitValue() to log.readText()
+        } finally {
+            log.delete()
+        }
+    }
+}

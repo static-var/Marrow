@@ -1,0 +1,60 @@
+package dev.staticvar.marrow.bindings
+
+import java.io.File
+
+/** [path] starts with one of the [GeneratedDirectories]. */
+data class GeneratedFile(val path: String, val content: String)
+
+object GeneratedDirectories {
+    /** Kotlin for the common source set. */
+    const val COMMON = "common"
+
+    /** Kotlin for each JVM and Android source set. */
+    const val JNI = "jni"
+
+    /** Kotlin for the Kotlin/Native source set. */
+    const val NATIVE = "native"
+
+    /** The JNI source, the header that both adapters share, and the cinterop definition. */
+    const val C = "c"
+}
+
+/**
+ * Generates the bindings for [spec].
+ *
+ * [header] is the text that `blood build --emit-header` wrote for the library.
+ * Throws [IllegalArgumentException] if it does not declare every selected function exactly as specified.
+ */
+fun generateBindings(spec: BindingSpec, header: String): List<GeneratedFile> {
+    checkDeclarations(spec, header)
+    val kotlinFile = "${spec.kotlinPackage.replace('.', '/')}/${spec.objectName}.kt"
+    return listOf(
+        GeneratedFile("${GeneratedDirectories.COMMON}/$kotlinFile", commonKotlin(spec)),
+        GeneratedFile("${GeneratedDirectories.JNI}/$kotlinFile", jniKotlin(spec)),
+        GeneratedFile("${GeneratedDirectories.NATIVE}/$kotlinFile", nativeKotlin(spec)),
+        GeneratedFile("${GeneratedDirectories.C}/${spec.bridgePrefix}.h", bridgeHeader(spec)),
+        GeneratedFile("${GeneratedDirectories.C}/${spec.jniLibrary}.c", jniSource(spec)),
+        GeneratedFile("${GeneratedDirectories.C}/${spec.library}.def", cinteropDefinition(spec)),
+    )
+}
+
+/** Writes the files. It does not remove files from an earlier spec. */
+fun List<GeneratedFile>.writeTo(directory: File) = forEach {
+    val file = directory.resolve(it.path)
+    file.parentFile.mkdirs()
+    file.writeText(it.content)
+}
+
+/** Blood 0.0.26 writes one `extern` declaration per line. Any other layout fails here as a mismatch. */
+private fun checkDeclarations(spec: BindingSpec, header: String) {
+    val declarations = header.lines().filter { it.startsWith("extern ") }
+    val expected = spec.functions.map { it.symbol to it.declaration } + (spec.trapCode to spec.trapCodeDeclaration)
+    val problems = expected.mapNotNull { (symbol, declaration) ->
+        val found = declarations.filter { Regex("\\b$symbol\\(").containsMatchIn(it) }
+        if (found == listOf(declaration)) return@mapNotNull null
+        "  expected: $declaration\n  found:    ${found.joinToString().ifEmpty { "no declaration of $symbol" }}"
+    }
+    require(problems.isEmpty()) {
+        "The Blood header for '${spec.library}' does not match the binding spec:\n${problems.joinToString("\n")}"
+    }
+}

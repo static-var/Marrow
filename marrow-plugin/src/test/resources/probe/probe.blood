@@ -1,0 +1,22 @@
+namespace probe
+
+@export("probe_largest")
+pub fn largest() -> u64 { 18446744073709551615 }
+
+/// The names are keywords in Kotlin or C, or names that the generated code uses.
+@export("probe_names")
+pub fn names(object: u64, register: i32, env: i32, result: i32) -> u64 {
+    if register + env + result == 6 { object } else { 0 }
+}
+
+/// The names are those of the two C functions that the generated wrapper calls.
+@export("probe_shadow")
+pub fn shadow(probe_shadow: i32, probe_rt_last_trap_code: i32) -> i32 {
+    probe_shadow / probe_rt_last_trap_code
+}
+
+@export("probe_split")
+pub fn split(object: [u8], mut result: [u8], mut trap: [u8]) {
+    for i in 0..result.len() { result[i] = object[i] }
+    for i in 0..trap.len() { trap[i] = object[result.len() + i] }
+}
