@@ -20,3 +20,13 @@ pub fn split(object: [u8], mut result: [u8], mut trap: [u8]) {
     for i in 0..result.len() { result[i] = object[i] }
     for i in 0..trap.len() { trap[i] = object[result.len() + i] }
 }
+
+/// Slices between scalars. Returns `base` plus the bytes that it reads from both inputs.
+@export("probe_mixed")
+pub fn mixed(base: u64, left: [u8], divisor: i32, mut out: [u8], right: [u8], last: i32) -> u64 {
+    let total = base
+    for i in 0..left.len() { total += left[i].to_u64() }
+    for i in 0..right.len() { total += right[i].to_u64() }
+    for i in 0..out.len() { out[i] = (last / divisor).to_u8() }
+    total
+}

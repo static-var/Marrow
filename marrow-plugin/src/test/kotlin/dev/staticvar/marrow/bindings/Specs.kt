@@ -35,6 +35,14 @@ val probe = BindingSpec(
             INT32,
         ),
         BoundFunction("probe_split", "split", listOf(ReadBytes("object"), WriteBytes("result"), WriteBytes("trap"))),
+        BoundFunction(
+            "probe_mixed", "mixed",
+            listOf(
+                Value("base", UINT64), ReadBytes("left", offset = true), Value("divisor", INT32),
+                WriteBytes("out"), ReadBytes("right", offset = true), Value("last", INT32),
+            ),
+            UINT64,
+        ),
     ),
 )
 

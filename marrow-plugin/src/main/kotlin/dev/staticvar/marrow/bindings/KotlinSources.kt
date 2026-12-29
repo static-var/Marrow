@@ -83,29 +83,29 @@ private fun StringBuilder.appendNativeFunction(spec: BindingSpec, function: Boun
     for (parameter in function.parameters.filter { it.hasOffset }) {
         appendLine("        require(${parameter.offsetName} in 0..${parameter.kotlinName}.size) { \"${parameter.offsetMessage}\" }")
     }
-    val arguments = function.parameters.flatMap {
-        val name = it.kotlinName
-        val offset = it.offsetName
+    val slices = function.parameters.withIndex().filter { it.value !is Value }
+    val scopes = listOfNotNull("memScoped {".takeIf { function.returns != null }) +
+        slices.map { (i, slice) -> "${slice.kotlinName}.usePinned { _arg$i ->" }
+    val arguments = function.parameters.withIndex().flatMap { (i, parameter) ->
+        val name = parameter.kotlinName
+        val offset = parameter.offsetName
         when {
-            it is Value -> listOf(name)
-            it.hasOffset -> listOf("if ($offset < $name.size) $name.refTo($offset) else null", "($name.size - $offset).convert()")
-            else -> listOf("if ($name.isEmpty()) null else $name.refTo(0)", "$name.size.convert()")
+            parameter is Value -> listOf(name)
+            parameter.hasOffset -> listOf("if ($offset < $name.size) _arg$i.addressOf($offset) else null", "($name.size - $offset).convert()")
+            else -> listOf("if ($name.isEmpty()) null else _arg$i.addressOf(0)", "$name.size.convert()")
         }
     } + listOfNotNull(function.returns?.let { "_result.ptr" })
 
-    val indent = if (function.returns == null) "        " else "            "
-    if (function.returns != null) {
-        appendLine("        memScoped {")
-        appendLine("${indent}val _result = alloc<${function.returns.kotlin}Var>()")
-    }
+    fun indent(depth: Int) = "    ".repeat(depth + 2)
+    val indent = indent(scopes.size)
+    scopes.forEachIndexed { depth, scope -> appendLine("${indent(depth)}$scope") }
+    if (function.returns != null) appendLine("${indent}val _result = alloc<${function.returns.kotlin}Var>()")
     appendLine("${indent}val _trap = ${spec.bridgePrefix}_${function.kotlinName}(")
     arguments.forEach { appendLine("$indent    $it,") }
     appendLine("$indent)")
     appendLine("${indent}if (_trap != 0) throw ArithmeticException(\"$TRAP_MESSAGE\")")
-    if (function.returns != null) {
-        appendLine("${indent}return _result.value")
-        appendLine("        }")
-    }
+    if (function.returns != null) appendLine("${indent}return _result.value")
+    scopes.indices.reversed().forEach { depth -> appendLine("${indent(depth)}}") }
     appendLine("    }")
 }
 
