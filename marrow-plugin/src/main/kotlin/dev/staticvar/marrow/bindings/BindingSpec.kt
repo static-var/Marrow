@@ -1,5 +1,7 @@
 package dev.staticvar.marrow.bindings
 
+import java.io.Serializable
+
 /**
  * The exported Blood functions to bind, and the names of everything generated for them.
  *
@@ -10,7 +12,7 @@ data class BindingSpec(
     val kotlinPackage: String,
     val objectName: String,
     val functions: List<BoundFunction>,
-) {
+) : Serializable {
     /** Pass to `blood build --rt-prefix`. */
     val runtimePrefix get() = "${library}_rt"
 
@@ -26,6 +28,8 @@ data class BindingSpec(
     /** `System.loadLibrary` name of the compiled JNI adapter. */
     val jniLibrary get() = "${library}_jni"
 
+    internal val bloodDylib get() = "lib$bloodLibrary.dylib"
+    internal val jniDylib get() = "lib$jniLibrary.dylib"
     internal val bridgePrefix get() = "${library}_bridge"
     internal val cinteropPackage get() = "$kotlinPackage.c"
 
@@ -46,7 +50,7 @@ data class BoundFunction(
     val kotlinName: String,
     val parameters: List<Parameter>,
     val returns: Scalar? = null,
-) {
+) : Serializable {
     init {
         requireIdentifier(symbol, "Symbol")
         requireKotlinName(kotlinName, "Function name")
@@ -59,7 +63,7 @@ data class BoundFunction(
     }
 }
 
-sealed interface Parameter {
+sealed interface Parameter : Serializable {
     /**
      * The name in the emitted header. A slice named `text` appears there as `text_ptr, text_len`.
      * Blood renames C keywords, so `register` in Blood source is `register_` here.

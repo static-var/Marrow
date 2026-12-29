@@ -12,8 +12,3 @@ object Marrow {
         if (gray.isNotEmpty()) Bindings.grayscale(rgb, offset, gray)
     }
 }
-
-internal expect object Bindings {
-    fun divide(a: Int, b: Int): Int
-    fun grayscale(rgb: ByteArray, offset: Int, gray: ByteArray)
-}

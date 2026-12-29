@@ -9,8 +9,11 @@ object GeneratedDirectories {
     /** Kotlin for the common source set. */
     const val COMMON = "common"
 
-    /** Kotlin for each JVM and Android source set. */
+    /** Kotlin for Android, or for a JVM that finds the libraries on `java.library.path`. */
     const val JNI = "jni"
+
+    /** Kotlin for a JVM on macOS ARM64 that loads the libraries from resources next to the class. */
+    const val JVM = "jvm"
 
     /** Kotlin for the Kotlin/Native source set. */
     const val NATIVE = "native"
@@ -31,6 +34,7 @@ fun generateBindings(spec: BindingSpec, header: String): List<GeneratedFile> {
     return listOf(
         GeneratedFile("${GeneratedDirectories.COMMON}/$kotlinFile", commonKotlin(spec)),
         GeneratedFile("${GeneratedDirectories.JNI}/$kotlinFile", jniKotlin(spec)),
+        GeneratedFile("${GeneratedDirectories.JVM}/$kotlinFile", jvmKotlin(spec)),
         GeneratedFile("${GeneratedDirectories.NATIVE}/$kotlinFile", nativeKotlin(spec)),
         GeneratedFile("${GeneratedDirectories.C}/${spec.bridgePrefix}.h", bridgeHeader(spec)),
         GeneratedFile("${GeneratedDirectories.C}/${spec.jniLibrary}.c", jniSource(spec)),
@@ -46,7 +50,7 @@ fun List<GeneratedFile>.writeTo(directory: File) = forEach {
 }
 
 /** Blood 0.0.26 writes one `extern` declaration per line. Any other layout fails here as a mismatch. */
-private fun checkDeclarations(spec: BindingSpec, header: String) {
+internal fun checkDeclarations(spec: BindingSpec, header: String) {
     val declarations = header.lines().filter { it.startsWith("extern ") }
     val expected = spec.functions.map { it.symbol to it.declaration } + (spec.trapCode to spec.trapCodeDeclaration)
     val problems = expected.mapNotNull { (symbol, declaration) ->

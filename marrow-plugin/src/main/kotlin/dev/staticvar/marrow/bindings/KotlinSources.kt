@@ -9,12 +9,39 @@ internal fun commonKotlin(spec: BindingSpec) = buildString {
     appendLine("}")
 }
 
-internal fun jniKotlin(spec: BindingSpec) = buildString {
+internal fun jniKotlin(spec: BindingSpec) = externalKotlin(
+    spec,
+    """
+        System.loadLibrary("${spec.bloodLibrary}")
+        System.loadLibrary("${spec.jniLibrary}")
+    """,
+)
+
+/** macOS keeps a loaded library mapped, so the extracted files can go as soon as both are loaded. */
+internal fun jvmKotlin(spec: BindingSpec) = externalKotlin(
+    spec,
+    """
+        if (System.getProperty("os.name") != "Mac OS X" || System.getProperty("os.arch") != "aarch64") {
+            throw UnsatisfiedLinkError("${spec.library} supports the JVM on macOS ARM64 only")
+        }
+        val directory = java.nio.file.Files.createTempDirectory("${spec.library}").toFile()
+        try {
+            val libraries = listOf("${spec.bloodDylib}", "${spec.jniDylib}").map { name ->
+                val resource = javaClass.getResourceAsStream(name) ?: throw UnsatisfiedLinkError("Missing resource ${'$'}name")
+                directory.resolve(name).also { file -> resource.use { file.outputStream().use(it::copyTo) } }
+            }
+            libraries.forEach { System.load(it.path) }
+        } finally {
+            directory.deleteRecursively()
+        }
+    """,
+)
+
+private fun externalKotlin(spec: BindingSpec, load: String) = buildString {
     appendFileHeader(spec)
     appendLine("internal actual object ${spec.objectName} {")
     appendLine("    init {")
-    appendLine("        System.loadLibrary(\"${spec.bloodLibrary}\")")
-    appendLine("        System.loadLibrary(\"${spec.jniLibrary}\")")
+    appendLine(load.trimIndent().prependIndent("        "))
     appendLine("    }")
     for (function in spec.functions) {
         appendLine()

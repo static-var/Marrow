@@ -3,7 +3,7 @@ plugins { kotlin("multiplatform") }
 kotlin {
     val jvmMain = jvm().compilations.getByName("main")
     tasks.register<Sync>("prepareJvmBenchmark") {
-        dependsOn(":bloodJvm", jvmMain.compileTaskProvider)
+        dependsOn(jvmMain.compileTaskProvider)
         from(jvmMain.output.classesDirs, jvmMain.runtimeDependencyFiles)
         into(layout.buildDirectory.dir("runtime"))
     }

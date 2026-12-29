@@ -1,0 +1,219 @@
+package dev.staticvar.marrow
+
+import dev.staticvar.marrow.bindings.BindingSpec
+import dev.staticvar.marrow.bindings.GeneratedDirectories
+import dev.staticvar.marrow.bindings.checkDeclarations
+import dev.staticvar.marrow.bindings.generateBindings
+import dev.staticvar.marrow.bindings.writeTo
+import java.io.ByteArrayOutputStream
+import java.io.File
+import javax.inject.Inject
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.Directory
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.file.RegularFile
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
+import org.gradle.work.DisableCachingByDefault
+
+private const val BLOOD_VERSION = "0.0.26"
+
+abstract class MarrowTask : DefaultTask() {
+    @get:Input
+    abstract val binding: Property<BindingSpec>
+
+    @get:Inject
+    internal abstract val files: FileSystemOperations
+
+    @get:Inject
+    internal abstract val processes: ExecOperations
+
+    /** Removes files from an earlier [binding]. */
+    internal fun empty(directory: File) {
+        files.delete { delete(directory) }
+        directory.mkdirs()
+    }
+}
+
+/** Builds the Blood library for one target and checks the header it emits. */
+@DisableCachingByDefault(because = "Blood has its own cache")
+abstract class BuildBlood : MarrowTask() {
+    @get:Input
+    abstract val target: Property<NativeTarget>
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val source: DirectoryProperty
+
+    @get:Internal
+    abstract val toolchain: DirectoryProperty
+
+    /** Identifies the whole toolchain, because the version check allows a single release. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    val blood: Provider<RegularFile> get() = toolchain.file("blood")
+
+    @get:Input
+    @get:Optional
+    abstract val ndk: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:Internal
+    val header: Provider<RegularFile> get() = outputDirectory.file(binding.map { it.bloodHeader })
+
+    @TaskAction
+    fun build() {
+        val spec = binding.get()
+        val output = outputDirectory.get().asFile
+        empty(output)
+        val blood = blood.get().asFile
+        val version = ByteArrayOutputStream()
+        processes.exec {
+            commandLine(blood, "version")
+            standardOutput = version
+        }
+        check(version.toString().startsWith("blood $BLOOD_VERSION ")) {
+            "Marrow needs Blood $BLOOD_VERSION, but $blood is ${version.toString().trim()}"
+        }
+
+        val header = output.resolve(spec.bloodHeader)
+        val library = output.resolve(target.get().bloodFile(spec))
+        processes.exec {
+            workingDir(source)
+            commandLine(
+                blood, "build", spec.library, "--release", "--target", target.get().triple, "--emit", target.get().emit,
+                "--rt-prefix", spec.runtimePrefix, "--emit-header", header, "-o", library,
+            )
+            ndk.orNull?.let { environment("ANDROID_NDK_HOME", it) }
+        }
+        checkDeclarations(spec, header.readText())
+        if (target.get() == NativeTarget.JVM) {
+            processes.exec { commandLine("install_name_tool", "-id", "@rpath/${library.name}", library) }
+            processes.exec { commandLine("codesign", "--force", "--sign", "-", library) }
+        }
+    }
+}
+
+/**
+ * Generates the Kotlin and C sources that all targets share.
+ *
+ * Each directory is a separate output because the Android plugin reads `baselineProfiles` next to a source directory.
+ */
+@DisableCachingByDefault(because = "Not worth caching")
+abstract class GenerateBindings : MarrowTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val header: RegularFileProperty
+
+    /** The parent of the [GeneratedDirectories]. */
+    @get:Internal
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val common: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val jni: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val jvm: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val native: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val c: DirectoryProperty
+
+    init {
+        common.set(outputDirectory.dir(GeneratedDirectories.COMMON))
+        jni.set(outputDirectory.dir(GeneratedDirectories.JNI))
+        jvm.set(outputDirectory.dir(GeneratedDirectories.JVM))
+        native.set(outputDirectory.dir(GeneratedDirectories.NATIVE))
+        c.set(outputDirectory.dir(GeneratedDirectories.C))
+    }
+
+    @TaskAction
+    fun generate() {
+        val output = outputDirectory.get().asFile
+        empty(output)
+        generateBindings(binding.get(), header.get().asFile.readText()).writeTo(output)
+    }
+}
+
+/** Links the JNI adapter and puts it next to the Blood library, in the layout that the JVM or Android packages. */
+@DisableCachingByDefault(because = "Not worth caching")
+abstract class LinkJni : MarrowTask() {
+    @get:Input
+    abstract val target: Property<NativeTarget>
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val blood: DirectoryProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: DirectoryProperty
+
+    /** The `include` directory of a JDK. Android uses the headers in [ndk] instead. */
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:Optional
+    abstract val jdkHeaders: DirectoryProperty
+
+    @get:Input
+    @get:Optional
+    abstract val ndk: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    /** The directory inside [outputDirectory] that holds the two libraries. */
+    @get:Internal
+    val libraries: Provider<Directory> get() = outputDirectory.dir(binding.map(::layout))
+
+    private fun layout(spec: BindingSpec) =
+        if (target.get() == NativeTarget.ANDROID) "arm64-v8a" else spec.kotlinPackage.replace('.', '/')
+
+    @TaskAction
+    fun link() {
+        val spec = binding.get()
+        empty(outputDirectory.get().asFile)
+        val libraries = libraries.get().asFile
+        val bloodLibrary = libraries.resolve(target.get().bloodFile(spec))
+        blood.get().asFile.resolve(bloodLibrary.name).copyTo(bloodLibrary)
+
+        val adapter: String
+        val compiler: List<String>
+        if (target.get() == NativeTarget.ANDROID) {
+            adapter = "lib${spec.jniLibrary}.so"
+            compiler = listOf(
+                "${ndk.get()}/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android$ANDROID_API-clang",
+                "-shared", "-fPIC", "-Wl,-z,defs,-z,max-page-size=16384,-soname,$adapter",
+            )
+        } else {
+            adapter = spec.jniDylib
+            compiler = listOf(
+                "clang", "-dynamiclib", "-mmacosx-version-min=$MACOS_VERSION",
+                "-I${jdkHeaders.get()}", "-I${jdkHeaders.get()}/darwin",
+                "-install_name", "@rpath/$adapter", "-Wl,-rpath,@loader_path",
+            )
+        }
+        val include = listOf("-I${sources.get()}", "-I${blood.get()}")
+        val source = sources.get().file("${spec.jniLibrary}.c").asFile
+        processes.exec { commandLine(compiler + include + listOf("-O3", source, bloodLibrary, "-o", libraries.resolve(adapter))) }
+    }
+}
