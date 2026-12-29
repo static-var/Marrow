@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Synthetic checks for check-benchmark. Runs no timing."""
+import sys
+import unittest
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+from types import ModuleType
+
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("check_benchmark", str(Path(__file__).with_name("check-benchmark")))
+check = ModuleType(loader.name)
+check.__file__ = loader.path
+loader.exec_module(check)
+
+
+def csv(kotlin=1500, blood=100, **changed):
+    rows = [f"{row},{kotlin},{changed.get('px' + row, blood)}" for row in check.ROWS]
+    return "\n".join(["pixels,kotlin_ns,blood_ns", *rows]) + "\n"
+
+
+def runs(*texts):
+    return [check.parse(text) for text in texts]
+
+
+class CheckBenchmarkTest(unittest.TestCase):
+    def passes(self, candidate, baseline=None):
+        return check.evaluate("test", candidate, baseline)
+
+    def test_speedup_uses_the_median(self):
+        self.assertTrue(self.passes(runs(csv(), csv(), csv(blood=9000))))
+        self.assertTrue(self.passes(runs(*[csv(kotlin=150)] * 3)))
+        self.assertFalse(self.passes(runs(*[csv(kotlin=149)] * 3)))
+
+    def test_each_compared_size_can_regress_alone(self):
+        baseline = runs(*[csv()] * 3)
+        for row in check.COMPARED:
+            self.assertTrue(self.passes(runs(*[csv(**{"px" + row: 109})] * 3), baseline))
+            self.assertFalse(self.passes(runs(*[csv(**{"px" + row: 112})] * 3), baseline))
+
+    def test_allows_exactly_the_maximum_slowdown(self):
+        baseline = runs(*[csv()] * 7)
+        self.assertTrue(self.passes(runs(*[csv(blood=110)] * 7), baseline))
+        self.assertFalse(self.passes(runs(*[csv(blood=110.001)] * 7), baseline))
+
+    def test_rejects_a_sustained_slowdown_but_tolerates_a_spike(self):
+        check.check_steady("test", runs(csv(), csv(), csv(blood=600)))
+        with self.assertRaises(check.Invalid):
+            check.check_steady("test", runs(csv(), csv(blood=600), csv(blood=600)))
+
+    def test_rejects_bad_output(self):
+        truncated = csv().rsplit("\n", 2)[0]
+        for text in ("", truncated, csv(blood="nan"), csv(blood=0), csv(blood="x"),
+                     csv(blood="1,2"), csv() + "extra,1,1\n"):
+            with self.subTest(text=text), self.assertRaises(check.Invalid):
+                check.parse(text)
+
+
+if __name__ == "__main__":
+    unittest.main(buffer=True)
