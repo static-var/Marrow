@@ -50,8 +50,20 @@ class PublicationTest {
         assertEquals(expected, packaged)
     }
 
+    @Test fun archivesHaveTheProjectLicense() {
+        for (suffix in listOf(".jar", "-sources.jar", "-javadoc.jar")) {
+            val license = ZipFile(implementation(suffix)).use { jar ->
+                jar.getInputStream(jar.getEntry("META-INF/LICENSE")).reader().readText()
+            }
+            assertEquals(File("../LICENSE").readText(), license, suffix)
+        }
+    }
+
     private fun assertDescribed(pom: File) {
-        for (field in listOf("name", "description")) assertTrue(pom.xpath("/project/$field").isNotBlank(), "${pom.name} has no $field")
+        for (field in listOf("name", "description", "url", "scm/url", "scm/connection")) {
+            assertTrue(pom.xpath("/project/$field").isNotBlank(), "${pom.name} has no $field")
+        }
+        assertEquals("MIT", pom.xpath("/project/licenses/license/name"), pom.name)
     }
 
     private fun implementation(suffix: String) = published("dev.staticvar", "marrow-plugin", suffix)

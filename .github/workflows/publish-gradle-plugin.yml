@@ -1,0 +1,181 @@
+name: Publish Gradle Plugin
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact plugin version, <Blood release>-<Marrow version>'
+        required: true
+        type: string
+      publish:
+        description: 'Publish after the checks. Leave this off to run only the checks.'
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: publish-gradle-plugin-${{ inputs.version }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check the release
+    if: github.repository == 'static-var/Marrow' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      blood-version: ${{ steps.version.outputs.blood-version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Compare the version with the release metadata
+        id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! $RELEASE_VERSION =~ ^([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The version must be <Blood release>-<Marrow version>, with three numbers in each part." >&2
+            exit 1
+          fi
+          blood_version=${BASH_REMATCH[1]}
+          ./gradlew -p marrow-plugin releaseProperties "-Pmarrow.bloodVersion=$blood_version"
+          metadata=marrow-plugin/build/release/release.properties
+          actual="$(sed -n 's/^bloodVersion=//p' "$metadata")-$(sed -n 's/^marrowVersion=//p' "$metadata")"
+          if [[ $actual != "$RELEASE_VERSION" ]]; then
+            echo "This commit builds version $actual, not $RELEASE_VERSION." >&2
+            exit 1
+          fi
+          echo "blood-version=$blood_version" >> "$GITHUB_OUTPUT"
+
+      - name: Test the local publication
+        env:
+          BLOOD_VERSION: ${{ steps.version.outputs.blood-version }}
+        run: |
+          ./gradlew -p marrow-plugin validatePlugins test \
+            --tests '*.PublicationTest' \
+            --tests '*.BloodInstallerTest' \
+            --tests '*.bindings.*' \
+            "-Pmarrow.bloodVersion=$BLOOD_VERSION"
+
+      # This test needs the Kotlin/Native that the previous step installs. Some other tests in its class need the Android SDK.
+      - name: Test the published plugin in another project
+        env:
+          BLOOD_VERSION: ${{ steps.version.outputs.blood-version }}
+        run: |
+          ./gradlew -p marrow-plugin test \
+            --tests '*.MarrowPluginTest.testsAndRunsFromTheJarAndThenHasNothingToDo' \
+            "-Pmarrow.bloodVersion=$BLOOD_VERSION"
+
+  publish:
+    name: Publish to Gradle Plugin Portal
+    needs: check
+    if: inputs.publish == true
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      TAG: marrow-gradle-plugin-v${{ inputs.version }}
+    steps:
+      - name: Require the Plugin Portal credentials
+        env:
+          HAS_CREDENTIALS: ${{ secrets.GRADLE_PUBLISH_KEY != '' && secrets.GRADLE_PUBLISH_SECRET != '' }}
+        run: |
+          if [[ $HAS_CREDENTIALS != true ]]; then
+            echo "Set the repository secrets GRADLE_PUBLISH_KEY and GRADLE_PUBLISH_SECRET first." >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Require a new tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
+          if grep -Fxq -e "refs/tags/$TAG" -e "$TAG" <<< "$tags"$'\n'"$releases"; then
+            echo "The tag, release or draft release $TAG already exists." >&2
+            exit 1
+          fi
+
+      - name: Create draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            This release has two Gradle plugins:
+
+            - `dev.staticvar.marrow` builds Blood packages for Kotlin Multiplatform modules and generates Kotlin bindings for them.
+            - `dev.staticvar.marrow.host-test` lets the Android host tests of a module without a Blood package call the Blood packages of the modules that it depends on.
+
+            ```kotlin
+            plugins {
+                id("dev.staticvar.marrow") version "${{ inputs.version }}"
+            }
+            ```
+
+            This version always uses Blood ${{ needs.check.outputs.blood-version }}. To build Blood code, you need an Apple silicon Mac and an ARM64 JDK.
+
+            For a complete project, see [samples/starter](https://github.com/${{ github.repository }}/tree/marrow-gradle-plugin-v${{ inputs.version }}/samples/starter). It reads Marrow from a local repository. To use the Plugin Portal, remove the `exclusiveContent` block from its `settings.gradle.kts`.
+
+            Gradle reviews new plugin IDs before they appear on the Plugin Portal, so this version can become available there later.
+        run: |
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Marrow Gradle plugin $RELEASE_VERSION" \
+            --notes "$NOTES" \
+            --generate-notes \
+            --draft
+
+      # The portal checks both plugins before the first upload, because it cannot replace a published version.
+      - name: Publish plugins to Gradle Plugin Portal
+        id: publish_plugins
+        env:
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+          BLOOD_VERSION: ${{ needs.check.outputs.blood-version }}
+        run: |
+          ./gradlew -p marrow-plugin publishPlugins --validate-only "-Pmarrow.bloodVersion=$BLOOD_VERSION"
+          ./gradlew -p marrow-plugin publishPlugins "-Pmarrow.bloodVersion=$BLOOD_VERSION"
+
+      - name: Publish GitHub release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --draft=false
+
+      - name: Delete draft GitHub release after failed publish
+        if: failure() && steps.publish_plugins.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "$TAG" --yes

@@ -1,8 +1,10 @@
 import java.util.Properties
+import org.gradle.plugin.compatibility.compatibility
 
 plugins {
     `kotlin-dsl`
     `maven-publish`
+    id("com.gradle.plugin-publish") version "2.1.1"
 }
 
 val marrowVersion = "0.1.0"
@@ -28,6 +30,9 @@ val releaseProperties = tasks.register<WriteProperties>("releaseProperties") {
 tasks.processResources {
     from(releaseProperties) { into("dev/staticvar/marrow") }
 }
+tasks.withType<Jar>().configureEach {
+    metaInf.from("../LICENSE")
+}
 
 dependencies {
     // The consumer chooses the Kotlin and Android plugin versions.
@@ -38,17 +43,23 @@ dependencies {
 }
 
 gradlePlugin {
+    website = "https://github.com/static-var/Marrow"
+    vcsUrl = "https://github.com/static-var/Marrow.git"
     plugins.create("marrow") {
         id = "dev.staticvar.marrow"
         displayName = "Marrow"
         description = project.description
         implementationClass = "dev.staticvar.marrow.MarrowPlugin"
+        tags = listOf("blood", "kotlin", "kotlin-multiplatform", "native", "bindings", "jni", "android", "ios")
+        compatibility { features { configurationCache = true } }
     }
     plugins.create("marrowHostTest") {
         id = "dev.staticvar.marrow.host-test"
         displayName = "Marrow host tests"
         description = "Lets the Android host tests of a module call the Blood packages of the modules that it depends on."
         implementationClass = "dev.staticvar.marrow.MarrowHostTestPlugin"
+        tags = listOf("blood", "kotlin", "native", "jni", "android", "testing")
+        compatibility { features { configurationCache = true } }
     }
 }
 
@@ -63,6 +74,21 @@ publishing {
         pom {
             name = "Marrow Gradle plugin"
             description = project.description
+        }
+    }
+    publications.withType<MavenPublication>().configureEach {
+        pom {
+            url = gradlePlugin.website
+            licenses {
+                license {
+                    name = "MIT"
+                    url = "https://opensource.org/license/mit"
+                }
+            }
+            scm {
+                url = gradlePlugin.website
+                connection = gradlePlugin.vcsUrl.map { "scm:git:$it" }
+            }
         }
     }
 }
