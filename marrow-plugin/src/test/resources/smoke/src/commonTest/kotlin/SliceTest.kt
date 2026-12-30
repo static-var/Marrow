@@ -75,6 +75,23 @@ class SliceTest {
         equal(expected, again)
     }
 
+    /** The JNI adapter copies up to 1024 bytes of input to the stack. */
+    @Test fun shortAndLongInputs() {
+        for (length in listOf(127, 128, 129, 1023, 1024, 1025)) {
+            for (offset in listOf(0, 2000)) {
+                val bytes = ByteArray(offset + length) { (it * 31).toByte() }
+                val halfBytes = ByteArray(length)
+                Probe.halveByte(bytes, offset, halfBytes)
+                assertContentEquals(ByteArray(length) { ((it + offset) * 31).toByte().div(2).toByte() }, halfBytes)
+
+                val longs = LongArray(offset + length) { it * -3_000_000_000 }
+                val halfLongs = LongArray(length)
+                Probe.halveLong(longs, offset, halfLongs)
+                assertContentEquals(LongArray(length) { (it + offset) * -1_500_000_000L }, halfLongs)
+            }
+        }
+    }
+
     @Test fun mixesElementTypesAndKeepsWhatTheOutputHeld() {
         val samples = shortArrayOf(99, 6, -8)
         val totals = longArrayOf(1L shl 40, -1, 5)

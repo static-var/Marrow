@@ -123,6 +123,9 @@ internal fun jniSource(spec: BindingSpec, names: BridgeNames) = buildString {
     }
 }
 
+/** The stack space that one JNI function shares between the copies of its inputs. */
+private const val STACK_BYTES = 1024
+
 /** C names use the argument index because a parameter may have a name that this function already uses. */
 private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeNames, function: BoundFunction) {
     val parameters = function.parameters.withIndex().toList()
@@ -149,38 +152,50 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
     appendLine(") {")
 
     for ((i, parameter) in slices) reject("!arg$i", "NullPointerException", parameter.name)
+    for ((i) in slices) appendLine("    jsize arg${i}_size = (*env)->GetArrayLength(env, arg$i);")
+    // Arrays of different sizes are different arrays, so most calls need no JNI call to compare them.
     for ((a, b) in function.exclusivePairs) {
-        reject("(*env)->IsSameObject(env, arg$a, arg$b)", "IllegalArgumentException", function.aliasMessage(a, b))
+        reject("arg${a}_size == arg${b}_size && (*env)->IsSameObject(env, arg$a, arg$b)", "IllegalArgumentException", function.aliasMessage(a, b))
     }
-    for ((i, parameter) in slices) {
-        appendLine("    jsize arg${i}_size = (*env)->GetArrayLength(env, arg$i);")
-        if (parameter.hasOffset) {
-            reject("arg${i}_offset < 0 || arg${i}_offset > arg${i}_size", "IllegalArgumentException", parameter.offsetMessage)
-        }
+    for ((i) in slices.filter { it.value.hasOffset }) {
+        reject("arg${i}_offset < 0 || arg${i}_offset > arg${i}_size", "IllegalArgumentException", function.parameters[i].offsetMessage)
     }
 
-    // Open each array only if the previous one opened, so the last pointer tells whether all of them did.
-    for ((position, slice) in slices.withIndex()) {
-        val (i, parameter) = slice
+    // Opening an array can copy it to the heap, so copy a short input to the stack instead.
+    val inputs = slices.filter { it.value is ReadSlice }
+    val copyBytes = STACK_BYTES / inputs.size.coerceAtLeast(1)
+    val copiesInputs = copyBytes >= Long.SIZE_BYTES
+    for ((i, parameter) in inputs) {
         val storage = parameter.element.storage
-        val open = "(*env)->Get${storage.kotlin}ArrayElements(env, arg$i, NULL)"
-        val previous = slices.getOrNull(position - 1)
-        appendLine("    ${storage.jni} *arg${i}_elements = ${if (previous == null) open else "arg${previous.index}_elements ? $open : NULL"};")
+        val offset = if (parameter.hasOffset) "arg${i}_offset" else "0"
+        appendLine("    jsize arg${i}_length = arg${i}_size - $offset;")
+        if (!copiesInputs) continue
+        appendLine("    ${storage.jni} arg${i}_copy[$copyBytes / sizeof(${storage.jni})];")
+        appendLine("    int arg${i}_copied = arg${i}_length * sizeof(${storage.jni}) <= sizeof arg${i}_copy;")
+        appendLine("    if (arg${i}_copied && arg${i}_length) {")
+        appendLine("        (*env)->Get${storage.kotlin}ArrayRegion(env, arg$i, $offset, arg${i}_length, arg${i}_copy);")
+        appendLine("        if ((*env)->ExceptionCheck(env)) $leave")
+        appendLine("    }")
     }
-    // Releasing an array invalidates its pointer, so keep the outcome in a flag.
-    slices.lastOrNull()?.let { appendLine("    int all_open = arg${it.index}_elements != NULL;") }
+    // Open an array only if all previous ones opened. Releasing an array invalidates its pointer, so keep the outcome in a flag.
+    if (slices.isNotEmpty()) appendLine("    int all_open = 1;")
+    for ((i, parameter) in slices) {
+        val storage = parameter.element.storage
+        val elements = "arg${i}_elements"
+        val (needed, ready) = if (copiesInputs && parameter is ReadSlice) " && !arg${i}_copied" to "(arg${i}_copied || $elements)" else "" to elements
+        appendLine("    ${storage.jni} *$elements = all_open$needed ? (*env)->Get${storage.kotlin}ArrayElements(env, arg$i, NULL) : NULL;")
+        appendLine("    all_open = all_open && $ready;")
+    }
     // The casts matter for jlong, which can be another 64-bit type than int64_t.
     val arguments = parameters.map { (i, parameter) ->
         when (parameter) {
             is Value -> "(${parameter.type.c})arg$i"
-            is Slice -> {
-                val elements = "(${parameter.storagePointer})arg${i}_elements"
-                if (parameter.hasOffset) {
-                    "$elements + arg${i}_offset, (size_t)(arg${i}_size - arg${i}_offset)"
-                } else {
-                    "$elements, (size_t)arg${i}_size"
-                }
+            is ReadSlice -> {
+                val elements = "arg${i}_elements" + if (parameter.hasOffset) " + arg${i}_offset" else ""
+                val source = if (copiesInputs) "arg${i}_copied ? arg${i}_copy : $elements" else elements
+                "(${parameter.storagePointer})($source), (size_t)arg${i}_length"
             }
+            is WriteSlice -> "(${parameter.storagePointer})arg${i}_elements, (size_t)arg${i}_size"
         }
     } + listOfNotNull(function.returns?.let { "&result" })
     function.returns?.let { appendLine("    ${it.c} result = 0;") }
