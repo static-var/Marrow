@@ -30,16 +30,16 @@ object GeneratedDirectories {
  */
 fun generateBindings(spec: BindingSpec, header: String): List<GeneratedFile> {
     checkDeclarations(spec, header)
-    val packedPrefix = packedPrefix(spec, header)
+    val names = bridgeNames(spec, header)
     val kotlinFile = "${spec.kotlinPackage.replace('.', '/')}/${spec.objectName}.kt"
     return listOf(
         GeneratedFile("${GeneratedDirectories.COMMON}/$kotlinFile", commonKotlin(spec)),
         GeneratedFile("${GeneratedDirectories.JNI}/$kotlinFile", jniKotlin(spec)),
         GeneratedFile("${GeneratedDirectories.JVM}/$kotlinFile", jvmKotlin(spec)),
-        GeneratedFile("${GeneratedDirectories.NATIVE}/$kotlinFile", nativeKotlin(spec, packedPrefix)),
-        GeneratedFile("${GeneratedDirectories.C}/${spec.bridgePrefix}.h", bridgeHeader(spec)),
-        GeneratedFile("${GeneratedDirectories.C}/${spec.jniLibrary}.c", jniSource(spec)),
-        GeneratedFile("${GeneratedDirectories.C}/${spec.library}.def", cinteropDefinition(spec, packedPrefix)),
+        GeneratedFile("${GeneratedDirectories.NATIVE}/$kotlinFile", nativeKotlin(spec, names)),
+        GeneratedFile("${GeneratedDirectories.C}/${spec.bridgePrefix}.h", bridgeHeader(spec, names)),
+        GeneratedFile("${GeneratedDirectories.C}/${spec.jniLibrary}.c", jniSource(spec, names)),
+        GeneratedFile("${GeneratedDirectories.C}/${spec.library}.def", cinteropDefinition(spec, names)),
     )
 }
 

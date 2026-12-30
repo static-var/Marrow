@@ -115,6 +115,15 @@ val names = BindingSpec(
     ),
 )
 
+/** The header takes a name that the generated C code would use. The Kotlin names differ only in the part that marks a packed call. */
+val taken = BindingSpec(
+    "taken", "taken", "Taken",
+    listOf(
+        BoundFunction("taken_quotient", "divide", listOf(Value("a", INT32), Value("b", INT32)), INT32),
+        BoundFunction("taken_remainder", "packed_divide", listOf(Value("a", UINT64), Value("b", UINT64)), UINT64),
+    ),
+)
+
 /** The binding object has the name of a type in its own signatures. */
 val hidden = BindingSpec(
     "hidden", "hidden", "ULong",

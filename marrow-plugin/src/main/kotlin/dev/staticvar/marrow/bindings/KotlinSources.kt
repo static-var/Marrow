@@ -96,9 +96,8 @@ private fun externalKotlin(spec: BindingSpec, loadTypes: List<String>, load: Str
 }
 
 /** The object can have a function with the name of a bridge, so the bridges have aliases like the types. */
-internal fun nativeKotlin(spec: BindingSpec, packedPrefix: String) = buildString {
-    fun bridge(function: BoundFunction) =
-        (if (function.returnsPacked) packedPrefix else "${spec.bridgePrefix}_") + function.kotlinName
+internal fun nativeKotlin(spec: BindingSpec, names: BridgeNames) = buildString {
+    fun bridge(function: BoundFunction) = if (function.returnsPacked) names.packed(function) else names.plain(function)
 
     appendLine("@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)")
     appendFileHeader(spec)

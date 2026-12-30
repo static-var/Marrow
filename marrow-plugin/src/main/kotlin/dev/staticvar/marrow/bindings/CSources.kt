@@ -25,12 +25,28 @@ internal val BoundFunction.declaration: String
     }
 
 /**
+ * The names of the C functions that wrap the Blood functions. A Kotlin name starts with a letter, so the extra
+ * underscore keeps the packed bridges apart from the other ones.
+ */
+internal class BridgeNames(private val start: String) {
+    fun plain(function: BoundFunction) = "$start${function.kotlinName}"
+    fun packed(function: BoundFunction) = "${start}_packed_${function.kotlinName}"
+}
+
+/** The start of the names gets longer until the header contains none of them. */
+internal fun bridgeNames(spec: BindingSpec, header: String): BridgeNames {
+    val used = Regex("\\w+").findAll(header).map { it.value }.toSet()
+    return generateSequence("${spec.bridgePrefix}_") { "${it}_" }.map(::BridgeNames)
+        .first { names -> spec.functions.none { names.plain(it) in used || names.packed(it) in used } }
+}
+
+/**
  * Wraps each function so that it returns the trap code, read before anything else can run on the thread.
  * Repeating the declarations makes the C compiler reject a target whose header has different types.
  * Slices take pointers to what the Kotlin array stores, which may differ from the Blood element in sign.
  * Local names start with an underscore, which a symbol in a spec cannot.
  */
-internal fun bridgeHeader(spec: BindingSpec) = buildString {
+internal fun bridgeHeader(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine("#pragma once")
     appendLine("#include \"${spec.bloodHeader}\"")
     appendLine()
@@ -46,7 +62,7 @@ internal fun bridgeHeader(spec: BindingSpec) = buildString {
         }
         val assignment = if (function.returns == null) "" else "*_result = "
         appendLine()
-        appendLine("static inline int32_t ${spec.bridgePrefix}_${function.kotlinName}(")
+        appendLine("static inline int32_t ${names.plain(function)}(")
         appendLine("    ${parameters.joinToString().ifEmpty { "void" }}")
         appendLine(") {")
         appendLine("    $assignment${function.symbol}($arguments);")
@@ -63,44 +79,34 @@ private val BoundFunction.bridgeParameters
         }
     }
 
-/**
- * The start of the names of the packed bridges. It gets longer until the header contains none of these names.
- * The second underscore keeps them apart from the other bridges, because a Kotlin name starts with a letter.
- */
-internal fun packedPrefix(spec: BindingSpec, header: String): String {
-    val used = Regex("\\w+").findAll(header).map { it.value }.toSet()
-    return generateSequence("${spec.bridgePrefix}__packed_") { "${it}_" }
-        .first { prefix -> spec.functions.none { prefix + it.kotlinName in used } }
-}
-
-internal fun cinteropDefinition(spec: BindingSpec, packedPrefix: String) = buildString {
+internal fun cinteropDefinition(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine("package = ${spec.cinteropPackage}")
     appendLine("headers = ${spec.bridgePrefix}.h")
     appendLine("headerFilter = ${spec.bridgePrefix}.h")
     appendLine("staticLibraries = ${spec.staticLibrary}")
     val packed = spec.functions.filter { it.returnsPacked }
     if (packed.isNotEmpty()) appendLine("---")
-    packed.forEach { appendPackedBridge(spec, packedPrefix, it) }
+    packed.forEach { appendPackedBridge(names, it) }
 }
 
 /**
  * Returns the trap code in the high half and the bits of the result in the low half, so that Kotlin/Native
  * needs no memory for the result.
  */
-private fun StringBuilder.appendPackedBridge(spec: BindingSpec, packedPrefix: String, function: BoundFunction) {
+private fun StringBuilder.appendPackedBridge(names: BridgeNames, function: BoundFunction) {
     val arguments = function.parameters.mapIndexed { i, parameter ->
         if (parameter is Value) "_arg$i" else "_arg${i}_ptr, _arg${i}_len"
     } + "&_result.value"
-    appendLine("static inline uint64_t $packedPrefix${function.kotlinName}(")
+    appendLine("static inline uint64_t ${names.packed(function)}(")
     appendLine("    ${function.bridgeParameters.joinToString().ifEmpty { "void" }}")
     appendLine(") {")
     appendLine("    union { uint32_t bits; ${function.returns!!.c} value; } _result = { 0 };")
-    appendLine("    uint32_t _trap = (uint32_t)${spec.bridgePrefix}_${function.kotlinName}(${arguments.joinToString()});")
+    appendLine("    uint32_t _trap = (uint32_t)${names.plain(function)}(${arguments.joinToString()});")
     appendLine("    return (uint64_t)_trap << 32 | _result.bits;")
     appendLine("}")
 }
 
-internal fun jniSource(spec: BindingSpec) = buildString {
+internal fun jniSource(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine("#include <jni.h>")
     appendLine("#include \"${spec.bridgePrefix}.h\"")
     appendLine()
@@ -111,12 +117,12 @@ internal fun jniSource(spec: BindingSpec) = buildString {
     appendLine("}")
     for (function in spec.functions) {
         appendLine()
-        appendJniFunction(spec, function)
+        appendJniFunction(spec, names, function)
     }
 }
 
 /** C names use the argument index because a parameter may have a name that this function already uses. */
-private fun StringBuilder.appendJniFunction(spec: BindingSpec, function: BoundFunction) {
+private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeNames, function: BoundFunction) {
     val parameters = function.parameters.withIndex().toList()
     val slices = function.slices
     val leave = if (function.returns == null) "return;" else "return 0;"
@@ -177,7 +183,7 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, function: BoundFu
     } + listOfNotNull(function.returns?.let { "&result" })
     function.returns?.let { appendLine("    ${it.c} result = 0;") }
     appendLine("    int32_t trap = 0;")
-    appendLine("    ${if (slices.isEmpty()) "" else "if (all_open) "}trap = ${spec.bridgePrefix}_${function.kotlinName}(${arguments.joinToString()});")
+    appendLine("    ${if (slices.isEmpty()) "" else "if (all_open) "}trap = ${names.plain(function)}(${arguments.joinToString()});")
     for ((i, parameter) in slices.reversed()) {
         val mode = if (parameter is WriteSlice) "0" else "JNI_ABORT"
         val release = "Release${parameter.element.storage.kotlin}ArrayElements"

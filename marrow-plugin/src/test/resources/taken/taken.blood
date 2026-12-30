@@ -1,0 +1,9 @@
+@export("taken_quotient")
+pub fn quotient(a: i32, b: i32) -> i32 { a / b }
+
+@export("taken_remainder")
+pub fn remainder(a: u64, b: u64) -> u64 { a % b }
+
+/// No spec selects this export, but the header declares it. It has the first choice of name for the C function that wraps `divide`.
+@export("taken_bridge_divide")
+pub fn unselected() {}

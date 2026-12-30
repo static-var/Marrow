@@ -36,6 +36,7 @@ class GeneratedBindingsTest {
         prepare(probe, File(resource("probe").toURI()))
         prepare(names, File(resource("names").toURI()))
         prepare(hidden, File(resource("hidden").toURI()))
+        prepare(taken, File(resource("taken").toURI()))
         File(resource("smoke").toURI()).copyRecursively(root, overwrite = true)
 
         // JNI does not check the types of a call, so a wrong signature must fail before the first one.
