@@ -18,6 +18,8 @@ enum class NativeTarget(internal val triple: String, internal val emit: String) 
     LINUX_ARM64("linux-arm64", "staticlib"),
     ;
 
+    internal val isMacos get() = this == JVM || this == MACOS
+
     internal val isLinux get() = this == LINUX_X64 || this == LINUX_ARM64
 
     internal val taskSuffix = name.split('_').joinToString("") { it.lowercase().replaceFirstChar(Char::uppercase) }

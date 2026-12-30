@@ -174,6 +174,7 @@ abstract class BuildBlood : MarrowTask() {
             "build", spec.library, "--release", "--target", target.get().triple, "--emit", target.get().emit,
             "--rt-prefix", spec.runtimePrefix, "--emit-header", header, "-o", library,
         ) {
+            if (target.get().isMacos) environment("MACOSX_DEPLOYMENT_TARGET", MACOS_VERSION)
             ndk.orNull?.let { environment("ANDROID_NDK_HOME", it) }
             environment(linux)
         }

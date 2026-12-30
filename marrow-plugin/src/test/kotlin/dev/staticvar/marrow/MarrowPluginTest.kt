@@ -48,7 +48,7 @@ class MarrowPluginTest {
     private var bloodVersion = Release.bloodVersion
 
     @BeforeTest fun restoreConsumer() {
-        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan", "jdk", "client", "app")) root.resolve(path).toPath().deleteRecursively()
+        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan", "jdk", "client", "app", "umbrella")) root.resolve(path).toPath().deleteRecursively()
         workspace.delete()
         lockFile.delete()
         File(resource("consumer").toURI()).copyRecursively(root, overwrite = true)
@@ -398,6 +398,20 @@ class MarrowPluginTest {
         }
     }
 
+    @Test fun macosLibrariesIgnoreTheDeploymentTargetOfTheEnvironment() {
+        val tasks = listOf("buildBloodMacos", "buildBloodJvm", "linkJniJvm")
+        val libraries = listOf("blood/macos-arm64-staticlib/libprobe.a", "jni/jvm/consumer/raw/libprobe_blood.dylib", "jni/jvm/consumer/raw/libprobe_jni.dylib")
+        fun assertBuilds(expected: TaskOutcome, vararg options: String) {
+            val result = gradle(*tasks.flatMap { listOf(it, *options) }.toTypedArray(), "--configuration-cache").build()
+            for (task in tasks) assertEquals(expected, result.outcome(task), task)
+            for (library in libraries) assertEquals(setOf("15.0"), minimumVersions(root.resolve("build/marrow/$library")), library)
+        }
+        assertBuilds(TaskOutcome.SUCCESS)
+        environment = mapOf("MACOSX_DEPLOYMENT_TARGET" to "26.0")
+        assertBuilds(TaskOutcome.UP_TO_DATE)
+        assertBuilds(TaskOutcome.SUCCESS, "--rerun")
+    }
+
     @Test fun downloadsPackagesOnlyOnline() = withGitDependency { packages ->
         val run = arrayOf("runFromJar", "--configuration-cache")
         environment = environment + ("BLOOD_OFFLINE" to "0")
@@ -451,6 +465,17 @@ class MarrowPluginTest {
         for (task in listOf("buildBloodLinuxX64", "buildBloodLinuxArm64", "linkDebugTestLinuxX64", "linkDebugTestLinuxArm64")) {
             assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(task), task)
         }
+    }
+
+    @Test fun frameworkOfAnotherModuleHasTheMinimumThatBloodNeeds() {
+        File(resource("umbrella").toURI()).copyRecursively(root.resolve("umbrella"))
+        root.resolve("settings.gradle.kts").appendText("include(\":umbrella\")\n")
+        buildScript.edit("    macosArm64()\n", "    macosArm64()\n    iosArm64()\n")
+        gradle(":umbrella:linkDebugFrameworkIosArm64").build()
+
+        val framework = root.resolve("umbrella/build/bin/iosArm64/debugFramework/umbrella.framework/umbrella")
+        assertContains(execute(root, "nm", framework.path), " T _probe_shadow\n")
+        assertEquals(setOf("17.4"), minimumVersions(framework))
     }
 
     @Test fun needsTheLinuxLinkerOnlyForLinuxTargets() {
@@ -560,6 +585,10 @@ class MarrowPluginTest {
             packages.deleteRecursively()
         }
     }
+
+    /** The minimum OS versions of the Mach-O files in [binary], which can be an archive. */
+    private fun minimumVersions(binary: File) =
+        Regex("minos (\\S+)").findAll(execute(root, "otool", "-l", binary.path)).map { it.groupValues[1] }.toSet()
 
     private fun clear(directory: File) = directory.listFiles()!!.forEach { assertTrue(it.deleteRecursively()) }
 
