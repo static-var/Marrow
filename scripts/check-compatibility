@@ -4,8 +4,10 @@
   scripts/check-compatibility                  compare the two newest releases in marrow-plugin/releases
   scripts/check-compatibility 0.0.26 0.0.27    compare these two
   scripts/check-compatibility --stage linux    run only this stage. Repeat the option for more
+  ANDROID_SERIAL=emulator-5554 scripts/check-compatibility --stage device
+                                               run the tests on this Android device. Only this option selects the stage
 
-Every stage runs for both releases, even after a failure. The exit code is 1 if a stage failed.
+Every selected stage runs for both releases, even after a failure. The exit code is 1 if a stage failed.
 Needs an Apple silicon Mac with a booted iPhone simulator, the Android SDK, and Docker with x86-64 emulation.
 """
 import argparse
@@ -163,40 +165,93 @@ def linux(run):
 
 def types(run):
     """Runs the scalar, slice and text tests of the plugin in a new project that applies the published plugin."""
-    run.plugin("publishAllPublicationsToBuildRepository", "testClasses")
-    project = OUTPUT / "types"
-    declared = create_types_project(project, run.version)
+    project = create_types_project(run)
     path = project.relative_to(ROOT)
-    reports = {target: project / f"build/test-results/{target}Test" for target in ("jvm", "macosArm64", "iosSimulatorArm64")}
-    tests = [report.name for report in reports.values()]
-    errors = []
-    try:
-        run.with_fresh_blood(
-            ["build-brief", "./gradlew", "-p", path, *tests, "linkDebugTestIosArm64"],
-            ["scripts/test-linux", "-p", path],
-        )
-    except Failed as e:
-        errors.append(str(e))
-
-    passed = {target: passed_in_report(report, target, run.logs) for target, report in reports.items()}
+    tests = {
+        "jvm": "jvmTest",
+        "androidHost": "testAndroidHostTest",
+        "macosArm64": "macosArm64Test",
+        "iosSimulatorArm64": "iosSimulatorArm64Test",
+    }
+    errors = build_errors(
+        run,
+        ["build-brief", "./gradlew", "-p", path, *tests.values(), "linkDebugTestIosArm64"],
+        ["scripts/test-linux", "-p", path],
+    )
+    passed = {target: passed_in_report(project / "build/test-results" / test, target, run.logs) for target, test in tests.items()}
     log = run.log.read_text(errors="replace")
     for target, platform in (("linuxX64", "linux/amd64"), ("linuxArm64", "linux/arm64")):
         output = log.partition(f"== {path} on {platform} ==\n")[2].partition("\n== ")[0]
         passed[target] = set(re.findall(r"^\[       OK \] (\S+)", output, re.M))
-    run.targets = {target: len(names) for target, names in passed.items()}
-    run.tests = sum(run.targets.values())
-    for target, names in passed.items():
-        if names != declared:
-            difference = f", check {', '.join(sorted(names ^ declared))}" if names else ""
-            errors.append(f"{target} passed {len(names)} of {len(declared)} tests{difference}")
+    errors += compare_tests(run, passed, dict.fromkeys(passed, declared_tests(project / "src/commonTest")))
     if not (project / "build/bin/iosArm64/debugTest/test.kexe").is_file():
         errors.append("iosArm64 has no test binary")
     if errors:
         raise Failed("; ".join(errors))
 
 
-def create_types_project(project, version):
-    """Returns the names of the tests in the project."""
+def device(run):
+    """Runs the tests of the samples and of the types project on the Android device in ANDROID_SERIAL."""
+    serial = os.environ["ANDROID_SERIAL"]
+    adb = Path(os.environ["ANDROID_HOME"], "platform-tools/adb")
+    properties = "getprop ro.build.version.sdk; getprop ro.product.cpu.abi; getconf PAGE_SIZE"
+    if not run.execute(adb, "-s", serial, "shell", properties):
+        raise Failed(f"The Android device {serial} is not available")
+    project = create_types_project(run)
+    modules = {"marrow": ROOT, "words": ROOT / "samples/words", "types": project}
+    reports = {name: module / "build/outputs/androidTest-results/connected/androidMain" for name, module in modules.items()}
+    clear(reports.values())
+    # The Android plugin reads ANDROID_SERIAL too.
+    errors = build_errors(
+        run,
+        ["build-brief", "./gradlew", ":connectedAndroidDeviceTest", ":samples:words:connectedAndroidDeviceTest"],
+        ["build-brief", "./gradlew", "-p", project.relative_to(ROOT), "connectedAndroidDeviceTest"],
+    )
+    passed = {name: passed_in_report(report, name, run.logs) for name, report in reports.items()}
+    errors += compare_tests(run, passed, {
+        "marrow": declared_tests(ROOT / "src/commonTest", ROOT / "src/jvmTest"),
+        "words": declared_tests(ROOT / "samples/words/src/commonTest"),
+        "types": declared_tests(project / "src/commonTest"),
+    })
+    if errors:
+        raise Failed("; ".join(errors))
+
+
+def build_errors(run, *commands):
+    try:
+        run.with_fresh_blood(*commands)
+    except Failed as e:
+        return [str(e)]
+    return []
+
+
+def compare_tests(run, passed, declared):
+    """Returns an error for each target that did not pass exactly the declared tests."""
+    run.targets = {target: len(names) for target, names in passed.items()}
+    run.tests = sum(run.targets.values())
+    errors = []
+    for target, names in passed.items():
+        if names != declared[target]:
+            difference = f", check {', '.join(sorted(names ^ declared[target]))}" if names else ""
+            errors.append(f"{target} passed {len(names)} of {len(declared[target])} tests{difference}")
+    return errors
+
+
+def declared_tests(*directories):
+    """Includes ignored tests. Each file must have one class with the name of the file."""
+    names = set()
+    for directory in directories:
+        for source in directory.rglob("*.kt"):
+            text = source.read_text()
+            package = re.search(r"^package (\S+)", text, re.M)[1]
+            names |= {f"{package}.{source.stem}.{test}" for test in re.findall(r"@Test\b.*?\bfun `?([^`(]+)", text, re.S)}
+    return names
+
+
+def create_types_project(run):
+    """Publishes the plugin and returns a new project that applies it."""
+    run.plugin("publishAllPublicationsToBuildRepository", "testClasses")
+    project = OUTPUT / "types"
     clear([project])
     shutil.copytree(RESOURCES / "types", project)
     shutil.copytree(RESOURCES / "probe", project / "blood")
@@ -204,7 +259,7 @@ def create_types_project(project, version):
     for name in ("settings.gradle.kts", "gradle.properties"):
         shutil.copy(RESOURCES / "consumer" / name, project)
     marrow = re.search(r"^marrowVersion=(.+)", (PLUGIN / "build/release/release.properties").read_text(), re.M)[1]
-    values = {"MARROW_VERSION": f"{version}-{marrow}", "MARROW_REPOSITORY": str(PLUGIN / "build/repository")}
+    values = {"MARROW_VERSION": f"{run.version}-{marrow}", "MARROW_REPOSITORY": str(PLUGIN / "build/repository")}
     for file in project.glob("*.kts"):
         text = file.read_text()
         for name, value in values.items():
@@ -212,18 +267,17 @@ def create_types_project(project, version):
         file.write_text(text)
     sources = project / "src/commonTest/kotlin"
     sources.mkdir(parents=True)
-    declared = set()
     for name in ("ProbeTest", "SliceTest", "TextTest"):
-        source = RESOURCES / f"smoke/src/commonTest/kotlin/{name}.kt"
-        shutil.copy(source, sources)
-        declared |= {f"probe.{name}.{test}" for test in re.findall(r"@Test fun (\w+)", source.read_text())}
-    return declared
+        shutil.copy(RESOURCES / f"smoke/src/commonTest/kotlin/{name}.kt", sources)
+    return project
 
 
 def passed_in_report(report, target, logs):
+    """Keeps the reports of each target in a directory of its own, because their file names can be the same."""
     names = set()
+    (logs / target).mkdir()
     for file in report.glob("*.xml"):
-        shutil.copy(file, logs)
+        shutil.copy(file, logs / target)
         for case in ET.parse(file).iter("testcase"):
             if all(case.find(outcome) is None for outcome in ("skipped", "failure", "error")):
                 names.add(f"{case.get('classname')}.{case.get('name')}")
@@ -236,7 +290,7 @@ def upgrade(run):
     run.plugin("upgradeTest", "--rerun", f"-Pmarrow.baseline={run.baseline}", results="upgradeTest")
 
 
-STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "types": types}
+STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "types": types, "device": device}
 
 
 def main():
@@ -249,7 +303,9 @@ def main():
     baseline, candidate = options.baseline, options.candidate
     if baseline == candidate:
         parser.error("Compare two different releases")
-    selected = options.stage or [*STAGES, "upgrade"]
+    selected = options.stage or [name for name in [*STAGES, "upgrade"] if name != "device"]
+    if "device" in selected and not os.environ.get("ANDROID_SERIAL"):
+        parser.error("Set ANDROID_SERIAL to the device for the stage device")
 
     logs = OUTPUT / time.strftime("%Y%m%d-%H%M%S")
     results = {}
