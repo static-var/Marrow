@@ -57,16 +57,20 @@ abstract class BuildBlood : MarrowTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val source: DirectoryProperty
 
+    /** Identifies the compiler and its standard library. The installation is not an input, because Marrow verifies it before use. */
+    @get:Input
+    val toolchainDigest: String get() = Release.macosArm64.archiveSha256
+
+    /** Where Marrow installs the compiler when this task runs. */
     @get:Internal
-    abstract val toolchain: DirectoryProperty
+    abstract val toolchainCache: DirectoryProperty
 
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    val blood: Provider<RegularFile> get() = toolchain.file("blood")
+    /** An archive of the locked Blood release to install instead of a download. */
+    @get:Internal
+    abstract val toolchainArchive: RegularFileProperty
 
-    @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    val stdStore: Provider<Directory> get() = toolchain.dir("std-store")
+    @get:Internal
+    abstract val offline: Property<Boolean>
 
     /** The `BLOOD_TOOLCHAIN` environment variable. */
     @get:Input
@@ -79,7 +83,7 @@ abstract class BuildBlood : MarrowTask() {
     val manifests: List<File>
         get() = directories().flatMap { listOf(it.resolve("workspace.blood"), it.resolve("package.blood")) }
 
-    /** Every place where Blood looks for a standard library that replaces [stdStore]. These files do not exist in a valid build. */
+    /** Every place where Blood looks for a standard library that replaces its own. These files do not exist in a valid build. */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.ABSOLUTE)
     val localLibraries: List<File>
@@ -114,7 +118,14 @@ abstract class BuildBlood : MarrowTask() {
 
     @TaskAction
     fun build() {
-        val compiler = BloodCompiler(processes, blood.get().asFile, stdStore.get().asFile, source.get().asFile.canonicalFile)
+        val toolchain = BloodInstaller(
+            processes,
+            Release.distributionFor(System.getProperty("os.name"), System.getProperty("os.arch")),
+            toolchainCache.get().asFile.toPath(),
+            toolchainArchive.orNull?.asFile,
+            offline.get(),
+        ).install()
+        val compiler = BloodCompiler(processes, toolchain, source.get().asFile.canonicalFile)
         compiler.checkLock(requestedToolchain.orNull, manifests, localLibraries)
 
         val spec = binding.get()

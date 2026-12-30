@@ -38,9 +38,12 @@ tasks.test {
     inputs.file("../scripts/toolchain")
     inputs.files("build.gradle.kts", "settings.gradle.kts")
     systemProperty("blood", file("../build/toolchain/blood").absolutePath)
+    systemProperty("blood.archive", file("../build/toolchain/blood.tgz").absolutePath)
     systemProperty("marrow.native", file("../native").absolutePath)
     systemProperty("plugin.dir", projectDir.absolutePath)
     systemProperty("smoke.dir", layout.buildDirectory.dir("smoke").get().asFile.absolutePath)
     systemProperty("consumer.dir", layout.buildDirectory.dir("consumer").get().asFile.absolutePath)
     systemProperty("gradle.home", gradle.gradleUserHomeDir.absolutePath)
+    // The consumer tests install and damage Blood, so they get their own Gradle user home.
+    systemProperty("consumer.gradle.home", layout.buildDirectory.dir("gradle-home").get().asFile.absolutePath)
 }

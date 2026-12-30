@@ -41,9 +41,6 @@ interface MarrowExtension {
     /** The directory with `package.blood`. The package name must be the library name in [binding]. */
     val source: DirectoryProperty
 
-    /** An unpacked release of the Blood version that this plugin is locked to, for macOS ARM64. */
-    val toolchain: DirectoryProperty
-
     /** An NDK in the Android SDK that the Android plugin uses. */
     val ndkVersion: Property<String>
 
@@ -54,7 +51,12 @@ interface MarrowExtension {
     val llvmBin: DirectoryProperty
 }
 
-/** Builds one Blood package for the targets of a Kotlin Multiplatform module and adds the generated bindings to it. */
+/**
+ * Builds one Blood package for the targets of a Kotlin Multiplatform module and adds the generated bindings to it.
+ *
+ * The first task that needs Blood installs the version that this plugin is locked to in the Gradle user home. It downloads the
+ * official archive, or copies the one at the path in the Gradle property `marrow.toolchainArchive`, relative to the settings directory.
+ */
 class MarrowPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         project.pluginManager.apply("org.jetbrains.kotlin.multiplatform")
@@ -172,7 +174,11 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
         project.tasks.register<BuildBlood>("buildBlood${target.taskSuffix}") {
             binding.set(marrow.binding)
             source.set(marrow.source)
-            toolchain.set(marrow.toolchain)
+            toolchainCache.set(project.gradle.gradleUserHomeDir.resolve("caches/marrow/blood"))
+            toolchainArchive.set(
+                project.layout.settingsDirectory.file(project.providers.gradleProperty(BloodInstaller.ARCHIVE_PROPERTY)),
+            )
+            offline.set(project.gradle.startParameter.isOffline)
             requestedToolchain.set(project.providers.environmentVariable("BLOOD_TOOLCHAIN"))
             this.target.set(target)
             if (target == NativeTarget.ANDROID) ndk.set(this@MarrowTasks.ndk)

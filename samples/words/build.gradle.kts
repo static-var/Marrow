@@ -16,7 +16,6 @@ plugins {
 marrow {
     // The unmodified Blood 0.0.26 C host example, with its license.
     source = rootProject.layout.projectDirectory.dir("marrow-plugin/src/test/resources/words")
-    toolchain = layout.dir(rootProject.tasks.named("bloodToolchain").map { it.outputs.files.singleFile })
     // The package also exports words_each. Its header does not describe the callback, so it stays unbound.
     binding = BindingSpec(
         library = "words",

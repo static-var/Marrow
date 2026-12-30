@@ -18,6 +18,23 @@ internal object Release {
     }
     val bloodVersion: String = properties.getProperty("bloodVersion")
     val pluginVersion = "$bloodVersion-${properties.getProperty("marrowVersion")}"
+
+    /** The only supported build host. */
+    val macosArm64 = BloodDistribution(
+        version = bloodVersion,
+        host = "macos-arm64",
+        url = "https://github.com/anomalyco/blood/releases/download/v$bloodVersion/blood-$bloodVersion-macos-arm64.tar.gz",
+        archiveSha256 = properties.getProperty("macosArm64Sha256"),
+        contentSha256 = properties.getProperty("macosArm64ContentSha256"),
+    )
+
+    /** The compiler for a host with the given values of the `os.name` and `os.arch` system properties. */
+    fun distributionFor(os: String, architecture: String): BloodDistribution {
+        if (os == "Mac OS X" && architecture == "aarch64") return macosArm64
+        throw GradleException(
+            "Marrow $pluginVersion can build Blood packages only on macOS ARM64 with an ARM64 JDK. This JDK reports $os $architecture.",
+        )
+    }
 }
 
 private const val REQUESTED_VERSION = "BLOOD_TOOLCHAIN"
@@ -30,39 +47,34 @@ private val conflictingPin = Regex("toolchain (\\S+) requested|pins Blood (\\S+)
 private const val NOWHERE = "/dev/null/none"
 
 /**
- * Builds the package in [source] with the given executable and its own standard library.
+ * Builds the package in [source] with the executable and the standard library in [toolchain].
  * The environment and the files around [source] cannot select others.
  */
 internal class BloodCompiler(
     private val processes: ExecOperations,
-    private val blood: File,
-    private val stdStore: File,
+    private val toolchain: File,
     private val source: File,
 ) {
+    private val blood = toolchain.resolve("blood")
+
     fun run(vararg arguments: Any, configure: ExecSpec.() -> Unit) {
         processes.exec {
             workingDir(source)
             commandLine(blood, *arguments)
             environment(REQUESTED_VERSION, "local")
             environment("BLOOD_TOOLCHAIN_AUTO", "0")
-            environment(STANDARD_LIBRARY, stdStore)
+            environment(STANDARD_LIBRARY, toolchain.resolve("std-store"))
             configure()
         }
     }
 
     /**
-     * Fails if something selects another compiler or standard library: [requested], the executable, one of the [manifests]
-     * or one of the [localLibraries]. Both lists start with the files that are nearest to [source].
+     * Fails if something selects another compiler or standard library: [requested], one of the [manifests] or one of the
+     * [localLibraries]. Both lists start with the files that are nearest to [source].
      */
     fun checkLock(requested: String?, manifests: List<File>, localLibraries: List<File>) {
         if (requested != null && requested != "local" && requested != Release.bloodVersion) {
             locked("the environment variable $REQUESTED_VERSION is '$requested'", "Unset it, or set it to local or ${Release.bloodVersion}")
-        }
-
-        val version = ByteArrayOutputStream()
-        run("version") { standardOutput = version }
-        if (!version.toString().startsWith("blood ${Release.bloodVersion} ")) {
-            locked("$blood is ${version.toString().trim()}", "Set marrow.toolchain to an unpacked Blood ${Release.bloodVersion} release")
         }
 
         checkPin(manifests.filter(File::isFile))

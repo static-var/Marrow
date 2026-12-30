@@ -14,15 +14,8 @@ plugins {
 
 group = "dev.staticvar"
 
-val bloodToolchain = tasks.register<Exec>("bloodToolchain") {
-    inputs.files("scripts/toolchain", "marrow-plugin/src/main/resources/dev/staticvar/marrow/release.properties")
-    outputs.dir("build/toolchain")
-    commandLine("scripts/toolchain")
-}
-
 marrow {
     source = layout.projectDirectory.dir("native")
-    toolchain = layout.dir(bloodToolchain.map { it.outputs.files.singleFile })
     binding = BindingSpec(
         library = "marrow",
         kotlinPackage = "dev.staticvar.marrow",

@@ -12,11 +12,18 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 
 private const val OTHER_VERSION = "9.9.9"
+
+/** A Gradle user home that only these tests use. It reads downloaded dependencies from the real one. */
+private val gradleHome = File(System.getProperty("consumer.gradle.home")).apply {
+    resolve("caches/marrow").toPath().deleteRecursively()
+}
+private val dependencyCache = "GRADLE_RO_DEP_CACHE" to "${System.getProperty("gradle.home")}/caches"
 
 private val root = File(System.getProperty("consumer.dir")).apply {
     toPath().deleteRecursively()
@@ -32,11 +39,11 @@ class MarrowPluginTest {
     private val workspace = root.resolve("workspace.blood")
     private val manifest = root.resolve("blood/package.blood")
     private val linked = root.resolve("linked")
-    private var toolchain = File(System.getProperty("blood")).parentFile
+    private val toolchains = gradleHome.resolve("caches/marrow/blood")
     private var environment = emptyMap<String, String>()
 
     @BeforeTest fun restoreConsumer() {
-        for (path in listOf("src", "blood", "std", "linked")) root.resolve(path).toPath().deleteRecursively()
+        for (path in listOf("build", "src", "blood", "std", "linked")) root.resolve(path).toPath().deleteRecursively()
         workspace.delete()
         File(resource("consumer").toURI()).copyRecursively(root, overwrite = true)
         File(resource("probe").toURI()).copyRecursively(root.resolve("blood"), overwrite = true)
@@ -78,13 +85,32 @@ class MarrowPluginTest {
         assertContains(gradle("generateMarrowBindings").buildAndFail().output, "does not match the binding spec")
     }
 
-    @Test fun rejectsAnotherBloodVersion() {
-        toolchain = root.resolve("other-toolchain").apply { resolve("std-store").mkdirs() }
-        toolchain.resolve("blood").apply {
-            writeText("#!/bin/sh\necho 'blood $OTHER_VERSION (test)'\n")
-            setExecutable(true)
-        }
-        assertLocked("${toolchain.resolve("blood")} is blood $OTHER_VERSION (test)")
+    @Test fun installsBloodOnlyWhenATaskRunsIt() {
+        toolchains.toPath().deleteRecursively()
+        gradle("tasks", "--offline", archive = null).build()
+        assertFalse(toolchains.exists())
+
+        val offline = arrayOf("buildBloodJvm", "--offline", "--configuration-cache")
+        assertContains(gradle(*offline, archive = null).buildAndFail().output, "Gradle is offline")
+        assertEquals(emptyList(), installations())
+        gradle(*offline).build()
+        assertEquals(1, installations().size)
+        root.resolve("blood/probe.blood").appendText("// changed\n")
+        assertEquals(TaskOutcome.SUCCESS, gradle(*offline, archive = null).build().outcome("buildBloodJvm"))
+
+        toolchains.toPath().deleteRecursively()
+        assertEquals(TaskOutcome.UP_TO_DATE, gradle(*offline, archive = null).build().outcome("buildBloodJvm"))
+        assertFalse(toolchains.exists())
+    }
+
+    @Test fun replacesAnotherBloodInTheCache() {
+        buildBlood()
+        val blood = installations().single().resolve("blood")
+        blood.writeText("#!/bin/sh\necho 'blood $OTHER_VERSION (test)'\n")
+        assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+        root.resolve("blood/probe.blood").appendText("// changed\n")
+        assertEquals(TaskOutcome.SUCCESS, buildBlood())
+        assertEquals(-1, Files.mismatch(File(System.getProperty("blood")).toPath(), blood.toPath()))
     }
 
     @Test fun locksTheVersionThatTheEnvironmentRequests() {
@@ -191,18 +217,6 @@ class MarrowPluginTest {
         assertContains(assertLocked("Blood would use the standard library in $std"), "Reusing configuration cache.")
     }
 
-    @Test fun changedStandardLibraryRunsBloodAgain() {
-        // A real copy, because the test changes it.
-        val release = toolchain
-        toolchain = root.resolve("copied-toolchain")
-        release.resolve("blood").copyTo(toolchain.resolve("blood")).setExecutable(true)
-        release.resolve("std-store").copyRecursively(toolchain.resolve("std-store"))
-        buildBlood()
-        assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
-        toolchain.resolve("std-store/changed").writeText("")
-        assertEquals(TaskOutcome.SUCCESS, buildBlood())
-    }
-
     @Test fun linksLinuxTestsAndThenHasNothingToDo() {
         val tasks = arrayOf("linkDebugTestLinuxX64", "linkDebugTestLinuxArm64", "--configuration-cache")
         gradle(*tasks).build()
@@ -248,11 +262,15 @@ class MarrowPluginTest {
         return output
     }
 
-    private fun gradle(vararg arguments: String) = GradleRunner.create()
+    private fun installations() = toolchains.listFiles(File::isDirectory)!!.toList()
+
+    private fun gradle(vararg arguments: String, archive: String? = System.getProperty("blood.archive")) = GradleRunner.create()
         .withProjectDir(root)
-        .withTestKitDir(File(System.getProperty("gradle.home")))
-        .withEnvironment(System.getenv().filterKeys { !it.startsWith("BLOOD_TOOLCHAIN") && it != "BLOOD_STD_STORE" } + environment)
-        .withArguments(*arguments, "-Ptoolchain=$toolchain", "--stacktrace")
+        .withTestKitDir(gradleHome)
+        .withEnvironment(
+            System.getenv().filterKeys { !it.startsWith("BLOOD_TOOLCHAIN") && it != "BLOOD_STD_STORE" } + dependencyCache + environment,
+        )
+        .withArguments(listOf(*arguments, "--stacktrace") + listOfNotNull(archive?.let { "-Pmarrow.toolchainArchive=$it" }))
         .forwardOutput()
 
     private fun BuildResult.outcome(name: String) = task(":$name")?.outcome

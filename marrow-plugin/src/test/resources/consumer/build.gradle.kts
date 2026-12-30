@@ -10,7 +10,6 @@ plugins {
 
 marrow {
     source = file("blood")
-    toolchain = file(providers.gradleProperty("toolchain").get())
     binding = BindingSpec(
         library = "probe",
         kotlinPackage = "consumer.raw",
