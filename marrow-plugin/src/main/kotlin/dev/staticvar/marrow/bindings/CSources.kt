@@ -47,9 +47,9 @@ internal class BridgeNames(private val start: String, val throwNew: String, val 
     fun packed(function: BoundFunction) = "${start}_packed_${function.kotlinName}"
 }
 
-/** Names get longer until the header contains none of them. Only the names of bridges contain `_bridge_`. */
-internal fun bridgeNames(spec: BindingSpec, header: String): BridgeNames {
-    val used = Regex("\\w+").findAll(header).map { it.value }.toSet()
+/** Names get longer until neither the header nor [excluded] contains them. Only the names of bridges contain `_bridge_`. */
+internal fun bridgeNames(spec: BindingSpec, header: String, excluded: Set<String>): BridgeNames {
+    val used = Regex("\\w+").findAll(header).map { it.value }.toSet() + excluded
     fun candidates(name: String) = generateSequence(name) { "${it}_" }
     fun unused(name: String) = candidates(name).first { it !in used }
     val throwNew = unused("throw_new")

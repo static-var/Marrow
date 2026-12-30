@@ -301,7 +301,7 @@ abstract class GenerateBindings : BindingTask() {
         val output = outputDirectory.get().asFile
         empty(output)
         val header = header.get().asFile.readText()
-        generateBindings(request().resolve(header), header).writeTo(output)
+        generateBindings(request().resolve(header), header, excluded.get()).writeTo(output)
     }
 }
 

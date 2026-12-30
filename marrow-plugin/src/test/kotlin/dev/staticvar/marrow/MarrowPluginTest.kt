@@ -303,6 +303,8 @@ class MarrowPluginTest {
         export("macos", "only_macos", "i32")
         export("macos", "width", "i32")
         export("linux", "width", "i64")
+        // Marrow would give this name to its own function for divide, and the JVM header does not show that it is taken.
+        export("linux", "bridge_divide", "i32")
 
         val alone = gradle("jvmJar", "compileKotlinMacosArm64").build()
         assertEquals(null, alone.outcome("buildBloodLinuxX64"))
@@ -316,7 +318,7 @@ class MarrowPluginTest {
             Triple("probe_width", "extern int32_t probe_width(int32_t value);", "extern int64_t probe_width(int64_t value);"),
         )) assertContains(drift.output, "$symbol\n    shared bindings: $shared\n    this target:     $other\n")
 
-        buildScript.edit("marrow {\n", "marrow {\n    exclude(\"probe_only_linux\", \"probe_only_macos\", \"probe_width\")\n")
+        buildScript.edit("marrow {\n", "marrow {\n    exclude(\"probe_only_linux\", \"probe_only_macos\", \"probe_width\", \"probe_bridge_divide\")\n")
         assertEquals(TaskOutcome.SUCCESS, gradle(*linux).build().outcome("cinteropMarrowLinuxX64"))
         // The shared bindings and the Blood library stay the same, so only the check can stop this build.
         buildScript.edit("\"probe_only_linux\", ", "")

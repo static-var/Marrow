@@ -27,10 +27,11 @@ internal object GeneratedDirectories {
  *
  * [header] is the text that `blood build --emit-header` wrote for the library.
  * Throws [IllegalArgumentException] if it does not declare every selected function exactly as specified.
+ * The C helpers use no name in [excluded], because the header of another target can declare it.
  */
-internal fun generateBindings(spec: BindingSpec, header: String): List<GeneratedFile> {
+internal fun generateBindings(spec: BindingSpec, header: String, excluded: Set<String> = emptySet()): List<GeneratedFile> {
     checkDeclarations(spec, header)
-    val names = bridgeNames(spec, header)
+    val names = bridgeNames(spec, header, excluded)
     val kotlinFile = "${spec.kotlinPackage.replace('.', '/')}/${spec.objectName}.kt"
     return listOf(
         GeneratedFile("${GeneratedDirectories.COMMON}/$kotlinFile", commonKotlin(spec)),
