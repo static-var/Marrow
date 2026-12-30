@@ -27,13 +27,9 @@ private val dependencyCache = "GRADLE_RO_DEP_CACHE" to "${System.getProperty("gr
 
 private val root = File(System.getProperty("consumer.dir")).apply {
     toPath().deleteRecursively()
-    val plugin = File(System.getProperty("plugin.dir"))
-    for (path in listOf("build.gradle.kts", "settings.gradle.kts", "src/main")) {
-        plugin.resolve(path).copyRecursively(resolve("marrow-plugin/$path"))
-    }
 }
 
-/** Applies a copy of the plugin build in a project that has nothing else from this repository. Requires an Apple silicon Mac. */
+/** Applies the published plugin by its exact version in a project that has nothing else from this repository. Requires an Apple silicon Mac. */
 class MarrowPluginTest {
     private val buildScript = root.resolve("build.gradle.kts")
     private val workspace = root.resolve("workspace.blood")
@@ -47,6 +43,16 @@ class MarrowPluginTest {
         workspace.delete()
         File(resource("consumer").toURI()).copyRecursively(root, overwrite = true)
         File(resource("probe").toURI()).copyRecursively(root.resolve("blood"), overwrite = true)
+        buildScript.edit("MARROW_VERSION", Release.pluginVersion)
+        root.resolve("settings.gradle.kts").edit("MARROW_REPOSITORY", System.getProperty("plugin.repository"))
+    }
+
+    @Test fun needsTheExactPluginVersion() {
+        gradle("help", "--offline").build()
+        val missing = "${Release.bloodVersion}-$OTHER_VERSION"
+        buildScript.edit("version \"${Release.pluginVersion}\"", "version \"$missing\"")
+        val output = gradle("help", "--offline").buildAndFail().output
+        assertContains(output, "Plugin [id: 'dev.staticvar.marrow', version: '$missing'] was not found")
     }
 
     @Test fun testsAndRunsFromTheJarAndThenHasNothingToDo() {

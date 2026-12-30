@@ -5,7 +5,7 @@ import dev.staticvar.marrow.bindings.Scalar.INT32
 
 plugins {
     kotlin("multiplatform") version "2.5.0"
-    id("dev.staticvar.marrow")
+    id("dev.staticvar.marrow") version "MARROW_VERSION"
 }
 
 marrow {

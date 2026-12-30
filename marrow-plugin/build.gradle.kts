@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     `kotlin-dsl`
+    `maven-publish`
 }
 
 val release = Properties().apply {
@@ -25,22 +26,31 @@ gradlePlugin {
     }
 }
 
+val pluginRepository = layout.buildDirectory.dir("repository")
+publishing.repositories.maven {
+    name = "build"
+    url = uri(pluginRepository)
+}
+
 val bloodToolchain = tasks.register<Exec>("bloodToolchain") {
     commandLine("../scripts/toolchain")
 }
 
 tasks.test {
-    dependsOn(bloodToolchain)
+    dependsOn(bloodToolchain, "publishAllPublicationsToBuildRepository")
     useJUnitPlatform()
     systemProperty("junit.jupiter.execution.parallel.enabled", true)
     systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
     inputs.dir("../native")
     inputs.file("../scripts/toolchain")
-    inputs.files("build.gradle.kts", "settings.gradle.kts")
+    // The files of this version only. The metadata above them has a new timestamp after each publication.
+    inputs.files(fileTree(pluginRepository) { include("**/$version/*") })
+        .withPropertyName("publishedPlugin")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("blood", file("../build/toolchain/blood").absolutePath)
     systemProperty("blood.archive", file("../build/toolchain/blood.tgz").absolutePath)
     systemProperty("marrow.native", file("../native").absolutePath)
-    systemProperty("plugin.dir", projectDir.absolutePath)
+    systemProperty("plugin.repository", pluginRepository.get().asFile.absolutePath)
     systemProperty("smoke.dir", layout.buildDirectory.dir("smoke").get().asFile.absolutePath)
     systemProperty("consumer.dir", layout.buildDirectory.dir("consumer").get().asFile.absolutePath)
     systemProperty("gradle.home", gradle.gradleUserHomeDir.absolutePath)

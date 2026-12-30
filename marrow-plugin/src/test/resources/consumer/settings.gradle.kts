@@ -1,6 +1,9 @@
 pluginManagement {
-    includeBuild("marrow-plugin")
     repositories {
+        exclusiveContent {
+            forRepository { maven(url = "MARROW_REPOSITORY") }
+            filter { includeGroupAndSubgroups("dev.staticvar") }
+        }
         mavenCentral()
         gradlePluginPortal()
     }

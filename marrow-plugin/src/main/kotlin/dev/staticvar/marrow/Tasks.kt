@@ -30,6 +30,7 @@ import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
 import org.jetbrains.kotlin.konan.target.PlatformManager
 
+@DisableCachingByDefault(because = "Abstract superclass")
 abstract class MarrowTask : DefaultTask() {
     @get:Input
     abstract val binding: Property<BindingSpec>
