@@ -41,7 +41,7 @@ interface MarrowExtension {
     /** The directory with `package.blood`. The package name must be the library name in [binding]. */
     val source: DirectoryProperty
 
-    /** An unpacked Blood 0.0.26 release for macOS ARM64. */
+    /** An unpacked release of the Blood version that this plugin is locked to, for macOS ARM64. */
     val toolchain: DirectoryProperty
 
     /** An NDK in the Android SDK that the Android plugin uses. */
@@ -173,6 +173,7 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
             binding.set(marrow.binding)
             source.set(marrow.source)
             toolchain.set(marrow.toolchain)
+            requestedToolchain.set(project.providers.environmentVariable("BLOOD_TOOLCHAIN"))
             this.target.set(target)
             if (target == NativeTarget.ANDROID) ndk.set(this@MarrowTasks.ndk)
             if (target.isLinux) {

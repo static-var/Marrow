@@ -5,8 +5,8 @@ import dev.staticvar.marrow.bindings.GeneratedDirectories
 import dev.staticvar.marrow.bindings.checkDeclarations
 import dev.staticvar.marrow.bindings.generateBindings
 import dev.staticvar.marrow.bindings.writeTo
-import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.Directory
@@ -19,6 +19,7 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
@@ -28,8 +29,6 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
 import org.jetbrains.kotlin.konan.target.PlatformManager
-
-private const val BLOOD_VERSION = "0.0.26"
 
 abstract class MarrowTask : DefaultTask() {
     @get:Input
@@ -61,10 +60,37 @@ abstract class BuildBlood : MarrowTask() {
     @get:Internal
     abstract val toolchain: DirectoryProperty
 
-    /** Identifies the whole toolchain, because the version check allows a single release. */
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     val blood: Provider<RegularFile> get() = toolchain.file("blood")
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val stdStore: Provider<Directory> get() = toolchain.dir("std-store")
+
+    /** The `BLOOD_TOOLCHAIN` environment variable. */
+    @get:Input
+    @get:Optional
+    abstract val requestedToolchain: Property<String>
+
+    /** Every place where Blood looks for the manifest that governs [source]. Most of these files do not exist. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    val manifests: List<File>
+        get() = directories().flatMap { listOf(it.resolve("workspace.blood"), it.resolve("package.blood")) }
+
+    /** Every place where Blood looks for a standard library that replaces [stdStore]. These files do not exist in a valid build. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    val localLibraries: List<File>
+        get() = directories().map { it.resolve("std/package.blood") }
+
+    /** The [manifests] and [localLibraries] that are symbolic links. Blood rejects or ignores them, but Gradle follows them. */
+    @get:Input
+    val symbolicLinks: List<String>
+        get() = (manifests + localLibraries.flatMap { listOf(it.parentFile, it) })
+            .filter { Files.isSymbolicLink(it.toPath()) }
+            .map(File::getPath)
 
     @get:Input
     @get:Optional
@@ -88,28 +114,19 @@ abstract class BuildBlood : MarrowTask() {
 
     @TaskAction
     fun build() {
+        val compiler = BloodCompiler(processes, blood.get().asFile, stdStore.get().asFile, source.get().asFile.canonicalFile)
+        compiler.checkLock(requestedToolchain.orNull, manifests, localLibraries)
+
         val spec = binding.get()
         val output = outputDirectory.get().asFile
         empty(output)
-        val blood = blood.get().asFile
-        val version = ByteArrayOutputStream()
-        processes.exec {
-            commandLine(blood, "version")
-            standardOutput = version
-        }
-        check(version.toString().startsWith("blood $BLOOD_VERSION ")) {
-            "Marrow needs Blood $BLOOD_VERSION, but $blood is ${version.toString().trim()}"
-        }
-
         val header = output.resolve(spec.bloodHeader)
         val library = output.resolve(target.get().bloodFile(spec))
         val linux = if (target.get().isLinux) linuxEnvironment() else emptyMap()
-        processes.exec {
-            workingDir(source)
-            commandLine(
-                blood, "build", spec.library, "--release", "--target", target.get().triple, "--emit", target.get().emit,
-                "--rt-prefix", spec.runtimePrefix, "--emit-header", header, "-o", library,
-            )
+        compiler.run(
+            "build", spec.library, "--release", "--target", target.get().triple, "--emit", target.get().emit,
+            "--rt-prefix", spec.runtimePrefix, "--emit-header", header, "-o", library,
+        ) {
             ndk.orNull?.let { environment("ANDROID_NDK_HOME", it) }
             environment(linux)
         }
@@ -119,6 +136,9 @@ abstract class BuildBlood : MarrowTask() {
             processes.exec { commandLine("codesign", "--force", "--sign", "-", library) }
         }
     }
+
+    /** [source] and its parents, nearest first. */
+    private fun directories() = generateSequence(source.get().asFile.canonicalFile) { it.parentFile }.toList()
 
     private fun linuxEnvironment(): Map<String, String> {
         val bin = llvmBin.orNull ?: kotlinNativeLlvm()

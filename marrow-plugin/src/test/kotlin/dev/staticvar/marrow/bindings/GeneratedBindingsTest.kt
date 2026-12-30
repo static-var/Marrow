@@ -1,7 +1,11 @@
+@file:OptIn(ExperimentalPathApi::class)
+
 package dev.staticvar.marrow.bindings
 
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -10,7 +14,7 @@ import kotlin.test.assertNotEquals
 import org.gradle.testkit.runner.GradleRunner
 
 private val root = File(System.getProperty("smoke.dir")).apply {
-    deleteRecursively()
+    toPath().deleteRecursively()
     mkdirs()
 }
 
@@ -100,7 +104,10 @@ class GeneratedBindingsTest {
     private fun execute(command: List<String>, directory: File = root): Pair<Int, String> {
         val log = File.createTempFile("command", ".log")
         try {
-            val process = ProcessBuilder(command).directory(directory).redirectErrorStream(true).redirectOutput(log).start()
+            val builder = ProcessBuilder(command).directory(directory).redirectErrorStream(true).redirectOutput(log)
+            builder.environment() += mapOf("BLOOD_TOOLCHAIN" to "local", "BLOOD_TOOLCHAIN_AUTO" to "0")
+            builder.environment() -= "BLOOD_STD_STORE"
+            val process = builder.start()
             if (!process.waitFor(5, TimeUnit.MINUTES)) {
                 process.destroyForcibly()
                 error("Timed out: ${command.joinToString(" ")}")

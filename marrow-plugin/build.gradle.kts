@@ -1,8 +1,14 @@
+import java.util.Properties
+
 plugins {
     `kotlin-dsl`
 }
 
+val release = Properties().apply {
+    file("src/main/resources/dev/staticvar/marrow/release.properties").inputStream().use(::load)
+}
 group = "dev.staticvar"
+version = "${release["bloodVersion"]}-${release["marrowVersion"]}"
 
 dependencies {
     // The consumer chooses the Kotlin and Android plugin versions.

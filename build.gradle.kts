@@ -15,7 +15,7 @@ plugins {
 group = "dev.staticvar"
 
 val bloodToolchain = tasks.register<Exec>("bloodToolchain") {
-    inputs.file("scripts/toolchain")
+    inputs.files("scripts/toolchain", "marrow-plugin/src/main/resources/dev/staticvar/marrow/release.properties")
     outputs.dir("build/toolchain")
     commandLine("scripts/toolchain")
 }

@@ -1,12 +1,14 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
+property() { sed -n "s/^$1=//p" marrow-plugin/src/main/resources/dev/staticvar/marrow/release.properties; }
+version=$(property bloodVersion)
 target=build/toolchain
-if [[ ! -f "$target/.verified-0.0.26" || ! -x "$target/blood" ]]; then
+if [[ ! -f "$target/.verified-$version" || ! -x "$target/blood" ]]; then
     mkdir -p "$target"
-    curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-macos-arm64.tar.gz -o "$target/blood.tgz"
-    echo "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028  $target/blood.tgz" | shasum -a 256 -c -
+    curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-macos-arm64.tar.gz" -o "$target/blood.tgz"
+    echo "$(property macosArm64Sha256)  $target/blood.tgz" | shasum -a 256 -c -
     tar xzf "$target/blood.tgz" -C "$target"
-    touch "$target/.verified-0.0.26"
+    touch "$target/.verified-$version"
 fi
-"$target/blood" version | grep '^blood 0\.0\.26 '
+BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0 "$target/blood" version | grep "^blood ${version//./\\.} "
