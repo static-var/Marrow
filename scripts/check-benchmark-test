@@ -14,7 +14,7 @@ loader.exec_module(check)
 
 
 def csv(kotlin=1500, blood=100, **changed):
-    rows = [f"{row},{kotlin},{changed.get('px' + row, blood)}" for row in check.ROWS]
+    rows = [f"{row},{kotlin},{changed.get(row, blood)}" for row in check.ROWS]
     return "\n".join(["pixels,kotlin_ns,blood_ns", *rows]) + "\n"
 
 
@@ -23,8 +23,8 @@ def runs(*texts):
 
 
 class CheckBenchmarkTest(unittest.TestCase):
-    def passes(self, candidate, baseline=None):
-        return check.evaluate("test", candidate, baseline)
+    def passes(self, candidate, baseline=None, host="native"):
+        return check.evaluate(host, candidate, baseline)
 
     def test_speedup_uses_the_median(self):
         self.assertTrue(self.passes(runs(csv(), csv(), csv(blood=9000))))
@@ -33,9 +33,17 @@ class CheckBenchmarkTest(unittest.TestCase):
 
     def test_each_compared_size_can_regress_alone(self):
         baseline = runs(*[csv()] * 3)
-        for row in check.COMPARED:
-            self.assertTrue(self.passes(runs(*[csv(**{"px" + row: 109})] * 3), baseline))
-            self.assertFalse(self.passes(runs(*[csv(**{"px" + row: 112})] * 3), baseline))
+        for host in ("jvm", "native"):
+            for row in ("1", "21", "1365", "2073600"):
+                with self.subTest(host=host, row=row):
+                    self.assertTrue(self.passes(runs(*[csv(**{row: 109})] * 3), baseline, host))
+                    self.assertFalse(self.passes(runs(*[csv(**{row: 112})] * 3), baseline, host))
+
+    def test_only_native_division_can_regress(self):
+        baseline = runs(*[csv()] * 7)
+        self.assertTrue(self.passes(runs(*[csv(divide=110)] * 7), baseline))
+        self.assertFalse(self.passes(runs(*[csv(divide=110.001)] * 7), baseline))
+        self.assertTrue(self.passes(runs(*[csv(divide=550)] * 7), baseline, "jvm"))
 
     def test_allows_exactly_the_maximum_slowdown(self):
         baseline = runs(*[csv()] * 7)
@@ -43,9 +51,16 @@ class CheckBenchmarkTest(unittest.TestCase):
         self.assertFalse(self.passes(runs(*[csv(blood=110.001)] * 7), baseline))
 
     def test_rejects_a_sustained_slowdown_but_tolerates_a_spike(self):
-        check.check_steady("test", runs(csv(), csv(), csv(blood=600)))
+        check.check_steady("native", "candidate", runs(csv(), csv(), csv(blood=600)))
         with self.assertRaises(check.Invalid):
-            check.check_steady("test", runs(csv(), csv(blood=600), csv(blood=600)))
+            check.check_steady("native", "candidate", runs(csv(), csv(blood=600), csv(blood=600)))
+
+    def test_only_noisy_native_division_is_inconclusive(self):
+        noisy = runs(csv(), csv(divide=131), csv(divide=131))
+        check.check_steady("native", "candidate", runs(csv(), csv(divide=130), csv(divide=130)))
+        with self.assertRaises(check.Invalid):
+            check.check_steady("native", "candidate", noisy)
+        check.check_steady("jvm", "candidate", noisy)
 
     def test_rejects_bad_output(self):
         truncated = csv().rsplit("\n", 2)[0]

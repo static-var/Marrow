@@ -29,7 +29,9 @@ ROWS = ["divide", "1", "21", "1365", "21845", "349525", "2073600"]
 FULL_HD = "2073600"
 MIN_SPEEDUP = 1.5
 # 21845 is not compared: JIT variation alone moved it by 7%.
-COMPARED = ["1", "21", "1365", FULL_HD]
+SIZES = ["1", "21", "1365", FULL_HD]
+# JVM division is only recorded. The speedup to protect is in Kotlin/Native.
+COMPARED = {"jvm": SIZES, "native": ["divide", *SIZES]}
 # Seven pairs of identical binaries differed by up to 5% in steady runs on an M4 Pro.
 # Three pairs differed by up to 12%, so a comparison needs at least seven.
 TOLERANCE = 0.10
@@ -59,14 +61,18 @@ def parse(text):
     return result
 
 
-def check_steady(name, runs):
-    series = {f"{row} px Blood": [r[row][1] for r in runs] for row in COMPARED}
+def label(row):
+    return "divide Blood" if row == "divide" else f"{row} px Blood"
+
+
+def check_steady(host, side, runs):
+    series = {label(row): [r[row][1] for r in runs] for row in COMPARED[host]}
     series["1080p Kotlin"] = [r[FULL_HD][0] for r in runs]
-    for label, times in series.items():
+    for name, times in series.items():
         spread = median(times) / min(times)
         if spread > MAX_SPREAD:
-            raise Invalid(f"{name} is inconclusive: {label} median is {spread:.2f}x its fastest run "
-                          f"(maximum {MAX_SPREAD}x). Rerun on a quieter machine")
+            raise Invalid(f"{host} {side} is inconclusive: {name} median is {spread:.2f}x its "
+                          f"fastest run (maximum {MAX_SPREAD}x). Rerun on a quieter machine")
 
 
 def speedup(runs):
@@ -82,10 +88,10 @@ def evaluate(host, runs, baseline):
     """Print each check and return whether all passed."""
     ratio = speedup(runs)
     results = [(ratio >= MIN_SPEEDUP, f"1080p speedup {ratio:.2f}x Kotlin (minimum {MIN_SPEEDUP}x)")]
-    for row in COMPARED if baseline else []:
+    for row in COMPARED[host] if baseline else []:
         slowdown = paired_ratio(runs, baseline, row)
         old, new = (median(r[row][1] for r in side) for side in (baseline, runs))
-        results.append((slowdown <= 1 + TOLERANCE, f"{row} px Blood {old:.1f} -> {new:.1f} ns, "
+        results.append((slowdown <= 1 + TOLERANCE, f"{label(row)} {old:.1f} -> {new:.1f} ns, "
                         f"paired change {slowdown - 1:+.1%} (maximum {TOLERANCE:+.0%})"))
     for passed, message in results:
         print(f"{'PASS' if passed else 'FAIL'} {host:6} {message}")
@@ -156,7 +162,7 @@ def main():
     runs = measure(results / "candidate", baseline, args.runs, results)
     print(f"Medians of {args.runs} fresh runs. Raw results: {results}")
     for (host, side), side_runs in runs.items():
-        check_steady(f"{host} {side}", side_runs)
+        check_steady(host, side, side_runs)
     passed = [evaluate(h, runs[h, "candidate"], runs.get((h, "baseline"))) for h in COMMANDS]
     return 0 if all(passed) else 1
 
