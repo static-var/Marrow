@@ -115,7 +115,7 @@ val names = BindingSpec(
     ),
 )
 
-/** The header takes a name that the generated C code would use. The Kotlin names differ only in the part that marks a packed call. */
+/** The header takes names that the generated C code would use. The Kotlin names differ only in the part that marks a packed call. */
 val taken = BindingSpec(
     "taken", "taken", "Taken",
     listOf(

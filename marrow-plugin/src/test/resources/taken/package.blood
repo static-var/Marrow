@@ -1,4 +1,4 @@
 Package {
     name: "taken"
-    ffi: Ffi { symbols: ["taken_*"] }
+    ffi: Ffi { symbols: ["taken_*", "throw_new", "throw_new_"] }
 }

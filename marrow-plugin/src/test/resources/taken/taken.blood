@@ -7,3 +7,10 @@ pub fn remainder(a: u64, b: u64) -> u64 { a % b }
 /// No spec selects this export, but the header declares it. It has the first choice of name for the C function that wraps `divide`.
 @export("taken_bridge_divide")
 pub fn unselected() {}
+
+/// The C function that throws Java exceptions would have this name, or the next one if this is taken.
+@export("throw_new")
+pub fn unselected_throw() -> i32 { 1 }
+
+@export("throw_new_")
+pub fn unselected_throw_again() -> i32 { 2 }

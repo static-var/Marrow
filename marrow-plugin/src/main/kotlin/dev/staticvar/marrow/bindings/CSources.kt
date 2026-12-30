@@ -25,18 +25,20 @@ internal val BoundFunction.declaration: String
     }
 
 /**
- * The names of the C functions that wrap the Blood functions. A Kotlin name starts with a letter, so the extra
- * underscore keeps the packed bridges apart from the other ones.
+ * The names of the C functions that wrap the Blood functions, and of [throwNew], which throws Java exceptions.
+ * A Kotlin name starts with a letter, so the extra underscore keeps the packed bridges apart from the other ones.
  */
-internal class BridgeNames(private val start: String) {
+internal class BridgeNames(private val start: String, val throwNew: String) {
     fun plain(function: BoundFunction) = "$start${function.kotlinName}"
     fun packed(function: BoundFunction) = "${start}_packed_${function.kotlinName}"
 }
 
-/** The start of the names gets longer until the header contains none of them. */
+/** Names get longer until the header contains none of them. Only the names of bridges contain `_bridge_`. */
 internal fun bridgeNames(spec: BindingSpec, header: String): BridgeNames {
     val used = Regex("\\w+").findAll(header).map { it.value }.toSet()
-    return generateSequence("${spec.bridgePrefix}_") { "${it}_" }.map(::BridgeNames)
+    fun candidates(name: String) = generateSequence(name) { "${it}_" }
+    val throwNew = candidates("throw_new").first { it !in used }
+    return candidates("${spec.bridgePrefix}_").map { BridgeNames(it, throwNew) }
         .first { names -> spec.functions.none { names.plain(it) in used || names.packed(it) in used } }
 }
 
@@ -110,7 +112,7 @@ internal fun jniSource(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine("#include <jni.h>")
     appendLine("#include \"${spec.bridgePrefix}.h\"")
     appendLine()
-    appendLine("static void throw_new(JNIEnv *env, const char *type, const char *message) {")
+    appendLine("static void ${names.throwNew}(JNIEnv *env, const char *type, const char *message) {")
     appendLine("    if ((*env)->ExceptionCheck(env)) return;")
     appendLine("    jclass error = (*env)->FindClass(env, type);")
     appendLine("    if (error) (*env)->ThrowNew(env, error, message);")
@@ -129,7 +131,7 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
 
     fun reject(condition: String, type: String, message: String) {
         appendLine("    if ($condition) {")
-        appendLine("        throw_new(env, \"java/lang/$type\", \"$message\");")
+        appendLine("        ${names.throwNew}(env, \"java/lang/$type\", \"$message\");")
         appendLine("        $leave")
         appendLine("    }")
     }
@@ -190,9 +192,9 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
         appendLine("    if (arg${i}_elements) (*env)->$release(env, arg$i, arg${i}_elements, $mode);")
     }
     if (slices.isNotEmpty()) {
-        appendLine("    if (!all_open) throw_new(env, \"java/lang/OutOfMemoryError\", \"Cannot access array elements\");")
+        appendLine("    if (!all_open) ${names.throwNew}(env, \"java/lang/OutOfMemoryError\", \"Cannot access array elements\");")
     }
-    appendLine("    if (trap) throw_new(env, \"java/lang/ArithmeticException\", \"$TRAP_MESSAGE\");")
+    appendLine("    if (trap) ${names.throwNew}(env, \"java/lang/ArithmeticException\", \"$TRAP_MESSAGE\");")
     function.returns?.let { appendLine("    return (${it.jni})result;") }
     appendLine("}")
 }
