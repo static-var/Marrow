@@ -103,14 +103,13 @@ pub fn grayscale(rgb: [u8], mut gray: [u8]) {
     </div>
   </div>
   <div class="joint">
-    <p>One entry in your build connects the two names. Marrow generates <code>Bindings.grayscale</code> from it. You write no JNI or cinterop code.</p>
-<pre tabindex="0" aria-label="Gradle binding entry"><code>BoundFunction(
-    "<mark>marrow_grayscale</mark>", "<mark>grayscale</mark>",
-    listOf(
-        ReadSlice("rgb", UINT8, offset = true),
-        WriteSlice("gray", UINT8),
-    ),
-)</code></pre>
+    <p>Marrow finds the export and generates <code>Bindings.grayscale</code>. You write no JNI or cinterop code. The <code>function</code> line is optional. It adds the <code>offset</code> argument, so Blood can start partway into the <code>rgb</code> array.</p>
+<pre tabindex="0" aria-label="Optional Gradle setting"><code>marrow {
+    library = "marrow"
+    kotlinPackage = "dev.staticvar.marrow"
+    source = layout.projectDirectory.dir("native")
+    function("<mark>marrow_grayscale</mark>") { offset("rgb") }
+}</code></pre>
   </div>
 </section>
 
@@ -119,8 +118,8 @@ pub fn grayscale(rgb: [u8], mut gray: [u8]) {
     <h2 id="setup-title">Add Marrow to your module</h2>
     <p>You need an Apple silicon Mac with macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your own copy of Blood.</p>
     <p>Gradle downloads the plugin from the <a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a>. Your dependency repositories must include <code>mavenCentral()</code>.</p>
-    <div class="code plugin"><pre tabindex="0" aria-label="Plugin line"><code data-copy="plugin line">id("dev.staticvar.marrow") version <span class="nowrap">"0.0.27-0.1.0"</span></code></pre></div>
-    <p><a href="https://github.com/static-var/Marrow#add-marrow-to-your-project">Read the full setup guide</a></p>
+    <div class="code plugin"><pre tabindex="0" aria-label="Plugin line"><code data-copy="plugin line">id("dev.staticvar.marrow") version <span class="nowrap">"0.0.27-0.2.0"</span></code></pre></div>
+    <p><a href="https://github.com/static-var/Marrow#add-marrow-to-your-project">Read the full setup guide</a><br><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change names, use text, or exclude exports</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-manual-bindings">Upgrade from manual bindings</a></p>
   </div>
   <ol>
     <li>
@@ -138,31 +137,16 @@ pub fn celsius_to_fahrenheit(celsius: f64) -> f64 { celsius * 9.0 / 5.0 + 32.0 }
 </code></pre></div>
     </li>
     <li>
-      <h3>List each function in your build</h3>
-      <p>In Marrow <span class="nowrap">0.0.27-0.1.0,</span> you write one <code>BoundFunction</code> entry by hand for each exported function that you want to call. If a name or type differs from the C header that Blood writes, the build stops and shows both declarations.</p>
-      <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" aria-label="build.gradle.kts"><code data-copy="build.gradle.kts">import dev.staticvar.marrow.bindings.BindingSpec
-import dev.staticvar.marrow.bindings.BoundFunction
-import dev.staticvar.marrow.bindings.Parameter.Value
-import dev.staticvar.marrow.bindings.Scalar.DOUBLE
-
-plugins {
+      <h3>Name your library and Kotlin package</h3>
+      <p>Marrow binds every function that your package exports. The symbol <code>starter_celsius_to_fahrenheit</code> becomes <code>celsiusToFahrenheit</code>. When you add, change, or remove a supported export, you do not need to edit this file.</p>
+      <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" aria-label="build.gradle.kts"><code data-copy="build.gradle.kts">plugins {
     kotlin("multiplatform") version "2.5.0"
-    id("dev.staticvar.marrow") version "0.0.27-0.1.0"
+    id("dev.staticvar.marrow") version "0.0.27-0.2.0"
 }
 
 marrow {
-    source = layout.projectDirectory.dir("blood")
-    binding = BindingSpec(
-        library = "starter",
-        kotlinPackage = "com.example.starter",
-        objectName = "Bindings",
-        functions = listOf(
-            BoundFunction(
-                "starter_celsius_to_fahrenheit", "celsiusToFahrenheit",
-                listOf(Value("celsius", DOUBLE)), DOUBLE,
-            ),
-        ),
-    )
+    library = "starter"
+    kotlinPackage = "com.example.starter"
 }
 
 kotlin {
@@ -184,7 +168,7 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
 
 <section class="version" aria-labelledby="version-title">
   <h2 id="version-title">Each plugin version uses one Blood release</h2>
-  <p class="number"><span>0.0.27<small>Blood release</small></span><span>-0.1.0<small>Marrow release</small></span></p>
+  <p class="number"><span>0.0.27<small>Blood release</small></span><span>-0.2.0<small>Marrow release</small></span></p>
   <div class="columns">
     <p>The generated code depends on the header and runtime of that Blood release. To change the Blood version, change the plugin version.</p>
     <p>Marrow downloads the official archive and checks its SHA-256 digest. If your package, its workspace, or <code>BLOOD_TOOLCHAIN</code> asks for a different release, the build stops.</p>
@@ -270,7 +254,7 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
     <div>
       <h3>What was timed</h3>
       <p>The Blood time includes the whole Marrow call, with its array checks and the JNI or cinterop bridge. Both sides reuse arrays that were allocated before the timer started. Each run did 10 warm-up rounds before the 12 measured rounds.</p>
-      <p>The machine was an Apple M4 Pro with macOS 27.0.1, Corretto 21.0.11, Kotlin 2.5.0, and Blood 0.0.27.</p>
+      <p>The machine was an Apple M4 Pro with macOS 27.0.1, Corretto 21.0.11, Kotlin 2.5.0, and Blood 0.0.27. The times were measured with Marrow 0.1.0. Marrow 0.2.0 generates the same bindings for this benchmark.</p>
     </div>
     <div>
       <h3>What the numbers do not show</h3>
@@ -289,10 +273,12 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
   <div class="limits">
     <h2 id="next-title">Know these limits before you start</h2>
     <dl>
-      <div><dt>Functions return one scalar or nothing</dt><dd>Pass numbers, Booleans, number arrays, and UTF-8 text. To get an array back, pass one for Blood to fill. Marrow does not support structs or callbacks. Each module can bind one Blood package.</dd></div>
+      <div><dt>Functions return one scalar or nothing</dt><dd>Pass numbers, Booleans, number arrays, and UTF-8 text. To get an array back, pass one for Blood to fill. Marrow does not support structs, callbacks, or async functions. Each module can bind one Blood package.</dd></div>
+      <div><dt>Unsupported exports stop the build</dt><dd>The error shows the line to add, such as <code>exclude("words_each")</code>. The build also stops if you set an option for a function that does not exist.</dd></div>
       <div><dt>Traps become exceptions</dt><dd>A trap is a Blood runtime error, such as a division by zero. Marrow throws <code>ArithmeticException</code>. A trap can leak memory, and some traps end the whole process. Check input before the call.</dd></div>
       <div><dt>Arrays must stay separate</dt><dd>Do not pass the same array as input and output. Do not use an array on another thread until the call returns.</dd></div>
-      <div><dt>Text results have a size limit</dt><dd><code>TextOverload.TRANSFORM</code> works only if the output is no longer than the input in UTF-8 bytes. A longer result throws <code>IllegalStateException</code>.</dd></div>
+      <div><dt>Blood borrows arrays for one call</dt><dd>Marrow also treats a raw pointer with a matching <code>size_t</code> length as an array. Blood must not keep the pointer after the call. The pointer can be null if the array is empty. Exclude an export that does not follow these rules.</dd></div>
+      <div><dt>Text results have a size limit</dt><dd><code>textTransform()</code> works only if the output is no longer than the input in UTF-8 bytes. A longer result throws <code>IllegalStateException</code>.</dd></div>
     </dl>
     <p><a href="https://github.com/static-var/Marrow#supported-types">See all supported types</a><br><a href="https://github.com/static-var/Marrow#limits-to-plan-for">Read all limits</a></p>
   </div>
