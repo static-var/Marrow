@@ -1,0 +1,4 @@
+Package {
+    name: "starter"
+    ffi: Ffi { symbols: ["starter_*"] }
+}

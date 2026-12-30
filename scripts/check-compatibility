@@ -19,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -29,8 +30,9 @@ OUTPUT = ROOT / "build/compatibility"
 PLUGIN = ROOT / "marrow-plugin"
 RELEASES = PLUGIN / "releases"
 RESOURCES = PLUGIN / "src/test/resources"
+STARTER = ROOT / "samples/starter"
 MODULES = {"": ROOT, ":samples:words": ROOT / "samples/words"}
-# The samples and the types project install Blood in a Gradle user home of their own.
+# The samples, the starter and the types project install Blood in a Gradle user home of their own.
 GRADLE_HOME = OUTPUT / "gradle-home"
 INSTALLED = GRADLE_HOME / "caches/marrow/blood"
 PAGE = 16 * 1024
@@ -188,6 +190,34 @@ def types(run):
     errors += compare_tests(run, passed, dict.fromkeys(passed, declared_tests(project / "src/commonTest")))
     if not (project / "build/bin/iosArm64/debugTest/test.kexe").is_file():
         errors.append("iosArm64 has no test binary")
+    if errors:
+        raise Failed("; ".join(errors))
+
+
+def starter(run):
+    """Runs the tests of samples/starter in a copy outside this repository. Only a release that is not the default changes the plugin version."""
+    declared = declared_tests(STARTER / "src/commonTest")
+    if not declared:
+        raise Failed("samples/starter/src/commonTest declares no tests")
+    run.plugin("publishAllPublicationsToBuildRepository")
+    default = re.search(r"^marrow\.bloodVersion=(.+)", (PLUGIN / "gradle.properties").read_text(), re.M)[1]
+    marrow = re.search(r"^marrowVersion=(.+)", (PLUGIN / "build/release/release.properties").read_text(), re.M)[1]
+    pin = f'id("dev.staticvar.marrow") version "{default}-{marrow}"'
+    tests = {"jvm": "jvmTest", "macosArm64": "macosArm64Test"}
+    with tempfile.TemporaryDirectory() as directory:
+        project = Path(directory).resolve() / "starter"
+        shutil.copytree(STARTER, project, ignore=shutil.ignore_patterns("build", ".gradle", ".kotlin"))
+        script = project / "build.gradle.kts"
+        text = script.read_text()
+        if pin not in text:
+            raise Failed(f"samples/starter does not have {pin}")
+        script.write_text(text.replace(pin, pin.replace(default, run.version)))
+        errors = build_errors(
+            run,
+            ["build-brief", "./gradlew", "-p", project, *tests.values(), f"-Pmarrow.repository={PLUGIN}/build/repository"],
+        )
+        passed = {target: passed_in_report(project / "build/test-results" / test, target, run.logs) for target, test in tests.items()}
+    errors += compare_tests(run, passed, dict.fromkeys(passed, declared))
     if errors:
         raise Failed("; ".join(errors))
 
@@ -355,7 +385,7 @@ def upgrade(run):
 
 
 DEVICE_STAGES = {"device": device, "shrunk": shrunk}
-STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "types": types, **DEVICE_STAGES}
+STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "types": types, "starter": starter, **DEVICE_STAGES}
 
 
 def main():
