@@ -189,6 +189,7 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
                 konanHome.set(kotlinNative.flatMap { it.konanHome }.map { it.asFile.path })
             }
             outputDirectory.set(output.map { it.dir("blood/${target.triple}-${target.emit}") })
+            localDependencies.set(output.map { it.file("dependencies/${target.triple}-${target.emit}.txt") })
         }
     }
 

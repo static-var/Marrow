@@ -23,6 +23,7 @@ import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
@@ -90,10 +91,16 @@ abstract class BuildBlood : MarrowTask() {
     val localLibraries: List<File>
         get() = directories().map { it.resolve("std/package.blood") }
 
-    /** The [manifests] and [localLibraries] that are symbolic links. Blood rejects or ignores them, but Gradle follows them. */
+    /** Every place where Blood looks for the lock file of the packages that [source] needs. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    val lockFiles: List<File>
+        get() = directories().map { it.resolve("package.lock") }
+
+    /** The [manifests], [lockFiles] and [localLibraries] that are symbolic links. Blood rejects or ignores them, but Gradle follows them. */
     @get:Input
     val symbolicLinks: List<String>
-        get() = (manifests + localLibraries.flatMap { listOf(it.parentFile, it) })
+        get() = (manifests + lockFiles + localLibraries.flatMap { listOf(it.parentFile, it) })
             .filter { Files.isSymbolicLink(it.toPath()) }
             .map(File::getPath)
 
@@ -114,8 +121,24 @@ abstract class BuildBlood : MarrowTask() {
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
+    /**
+     * A [snapshot] of the other packages in the workspace that the last build used.
+     * Only Blood can list these packages, so they are not inputs that Gradle knows before this task runs.
+     */
+    @get:OutputFile
+    abstract val localDependencies: RegularFileProperty
+
     @get:Internal
     val header: Provider<RegularFile> get() = outputDirectory.file(binding.map { it.bloodHeader })
+
+    init {
+        outputs.upToDateWhen { (it as BuildBlood).hasCurrentDependencies() }
+    }
+
+    private fun hasCurrentDependencies(): Boolean {
+        val file = localDependencies.get().asFile
+        return file.isFile && isCurrent(file.readText(), outputDirectory.get().asFile.canonicalFile)
+    }
 
     @TaskAction
     fun build() {
@@ -131,6 +154,8 @@ abstract class BuildBlood : MarrowTask() {
 
         val spec = binding.get()
         val output = outputDirectory.get().asFile
+        // Before the build, so that a change during the build counts as a change after it.
+        localDependencies.get().asFile.writeText(snapshot(compiler.localDependencies(spec.library), output.canonicalFile))
         empty(output)
         val header = output.resolve(spec.bloodHeader)
         val library = output.resolve(target.get().bloodFile(spec))

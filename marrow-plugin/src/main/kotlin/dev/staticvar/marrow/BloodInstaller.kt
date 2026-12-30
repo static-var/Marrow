@@ -138,10 +138,10 @@ internal class BloodInstaller(
     }
 }
 
-/** A digest of the path, type, executable flag and bytes of everything in [directory]. It does not follow symbolic links. */
-internal fun contentDigest(directory: Path): String {
+/** A digest of the path, type, executable flag and bytes of the [files] in [directory]. It does not follow symbolic links. */
+internal fun contentDigest(directory: Path, files: List<Path> = Files.walk(directory).use { it.toList() }): String {
     val digest = sha256()
-    val paths = Files.walk(directory).use { it.toList() }.associateBy { it.relativeTo(directory).invariantSeparatorsPathString }
+    val paths = files.associateBy { it.relativeTo(directory).invariantSeparatorsPathString }
     for ((name, path) in paths.toSortedMap()) {
         val isFile = path.isRegularFile(NOFOLLOW_LINKS)
         val type = when {

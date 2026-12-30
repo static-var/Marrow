@@ -1,5 +1,6 @@
 package dev.staticvar.marrow
 
+import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Properties
@@ -66,6 +67,42 @@ internal class BloodCompiler(
             environment(STANDARD_LIBRARY, toolchain.resolve("std-store"))
             configure()
         }
+    }
+
+    /**
+     * The directories of the workspace packages that the package [name] in [source] needs, also indirectly.
+     * The lock file of the workspace pins the contents of all other packages.
+     */
+    fun localDependencies(name: String): List<File> {
+        val root = packageInfo(name)
+        val workspace = generateSequence(source) { it.parentFile }.first { it.resolve(root.path!!).canonicalFile == source }
+        val packages = mutableMapOf(name to root)
+        val pending = ArrayDeque(root.dependencies)
+        while (pending.isNotEmpty()) {
+            val dependency = pending.removeFirst()
+            if (dependency in packages) continue
+            packages[dependency] = packageInfo(dependency).also { pending += it.dependencies }
+        }
+        return (packages - name).values.mapNotNull { it.path }.map { workspace.resolve(it).canonicalFile }.sorted()
+    }
+
+    /**
+     * A package, with its [path] in the workspace if it is a member. A package without a workspace has the path `.`.
+     * The [dependencies] do not include the standard library, which is a part of the toolchain.
+     */
+    private class PackageInfo(val path: String?, val dependencies: List<String>)
+
+    private fun packageInfo(name: String): PackageInfo {
+        val output = ByteArrayOutputStream()
+        run("--json", "pkg", "info", name) {
+            standardOutput = output
+            isIgnoreExitValue = true
+        }
+        val info = JsonSlurper().parseText(output.toString()) as Map<*, *>
+        if (info["ok"] != true) throw GradleException("Blood cannot find the dependencies of $source: ${info["error"]}")
+        val origin = info["source"] as Map<*, *>
+        val path = if (origin["kind"] == "workspace") origin["path"] as String else null
+        return PackageInfo(path, (info["deps"] as List<*>).map { it as String } - "std")
     }
 
     /**

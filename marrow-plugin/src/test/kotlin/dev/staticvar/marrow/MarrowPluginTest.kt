@@ -35,6 +35,7 @@ class MarrowPluginTest {
     private val buildScript = root.resolve("build.gradle.kts")
     private val workspace = root.resolve("workspace.blood")
     private val manifest = root.resolve("blood/package.blood")
+    private val lockFile = root.resolve("package.lock")
     private val linked = root.resolve("linked")
     private val toolchains = gradleHome.resolve("caches/marrow/blood")
     private var environment = emptyMap<String, String>()
@@ -43,8 +44,9 @@ class MarrowPluginTest {
     private var bloodVersion = Release.bloodVersion
 
     @BeforeTest fun restoreConsumer() {
-        for (path in listOf("build", "src", "blood", "std", "linked")) root.resolve(path).toPath().deleteRecursively()
+        for (path in listOf("build", "src", "blood", "std", "linked", "libs")) root.resolve(path).toPath().deleteRecursively()
         workspace.delete()
+        lockFile.delete()
         File(resource("consumer").toURI()).copyRecursively(root, overwrite = true)
         File(resource("probe").toURI()).copyRecursively(root.resolve("blood"), overwrite = true)
         buildScript.edit("MARROW_VERSION", Release.pluginVersion)
@@ -75,6 +77,93 @@ class MarrowPluginTest {
         val result = gradle("jvmTest", "macosArm64Test", "--continue").buildAndFail()
         assertEquals(TaskOutcome.FAILED, result.outcome("jvmTest"))
         assertEquals(TaskOutcome.FAILED, result.outcome("macosArm64Test"))
+    }
+
+    @Test fun changedWorkspaceDependencyChangesTheResult() {
+        writeWorkspace()
+        val run = arrayOf("runFromJar", "--configuration-cache")
+        assertContains(gradle(*run).build().output, "quotient 7")
+        toolchains.toPath().deleteRecursively()
+        assertEquals(TaskOutcome.UP_TO_DATE, gradle(*run, archive = null).build().outcome("buildBloodJvm"))
+        assertFalse(toolchains.exists())
+
+        root.resolve("libs/deep/deep.blood").edit("{ 0 }", "{ 1 }")
+        assertContains(gradle(*run).build().output, "quotient 8")
+        assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+        root.resolve("libs/shared/shared.blood").edit("deep.base()", "deep.base() + 1")
+        assertContains(gradle(*run).build().output, "quotient 9")
+        assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+
+        // The package does not depend on this member.
+        root.resolve("libs/other/other.blood").appendText("// changed\n")
+        assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+    }
+
+    @Test fun changedLockFileOfAWorkspaceRunsBloodAgain() {
+        writeWorkspace()
+        buildBlood()
+        lockFile.writeText("Lock {\n  deps: []\n}\n")
+        assertEquals(TaskOutcome.SUCCESS, buildBlood())
+        assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+        lockFile.writeText("unreadable\n")
+        assertContains(gradle("buildBloodJvm").buildAndFail().output, "package.lock: 1:1: expected Lock")
+    }
+
+    @Test fun runsBloodEachTimeIfADependencyContainsAGradleProject() {
+        writeWorkspace()
+        root.resolve("libs/shared/build.gradle.kts").writeText("")
+        val run = arrayOf("runFromJar", "--configuration-cache")
+        assertContains(gradle(*run).build().output, "quotient 7")
+        val again = gradle(*run).build()
+        assertEquals(TaskOutcome.SUCCESS, again.outcome("buildBloodJvm"))
+        assertEquals(TaskOutcome.UP_TO_DATE, again.outcome("linkJniJvm"))
+        root.resolve("libs/shared/shared.blood").edit("deep.base()", "deep.base() + 1")
+        assertContains(gradle(*run).build().output, "quotient 8")
+    }
+
+    @Test fun standardLibraryCanBeAnExplicitDependency() {
+        writeWorkspace()
+        val shared = root.resolve("libs/shared/package.blood")
+        for (file in listOf(manifest, shared)) file.edit("deps: [", "deps: [Dep { name: \"std\" }, ")
+        assertContains(gradle("runFromJar").build().output, "quotient 7")
+        assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+        root.resolve("libs/deep/deep.blood").edit("{ 0 }", "{ 1 }")
+        assertContains(gradle("runFromJar").build().output, "quotient 8")
+
+        val std = root.resolve("std")
+        writeStandardLibrary(std)
+        assertLocked("Blood would use the standard library in $std")
+        std.toPath().deleteRecursively()
+
+        // Every other package from outside the workspace needs an entry in the lock file.
+        shared.edit("name: \"std\"", "name: \"toml\", source: .Blood")
+        assertContains(gradle("buildBloodJvm").buildAndFail().output, "package 'toml' not found in package.lock or workspace")
+    }
+
+    @Test fun symbolicLinkInAWorkspaceDependencyRunsBloodAgain() {
+        writeWorkspace()
+        val shared = root.resolve("libs/shared")
+        val nested = shared.resolve("nested/package.blood")
+        nested.parentFile.mkdirs()
+        nested.writeText("Package {\n    name: \"nested\"\n}\n")
+        buildBlood()
+        assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+
+        val link = shared.resolve("data")
+        for (target in listOf(root.resolve("src"), root.resolve("libs/deep"))) {
+            Files.createSymbolicLink(link.toPath(), target.toPath())
+            assertRejectsLink(link)
+            Files.delete(link.toPath())
+            assertEquals(TaskOutcome.SUCCESS, buildBlood())
+            assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+        }
+        for (path in listOf(nested, shared, shared.parentFile)) {
+            replaceByLink(path)
+            assertRejectsLink(path)
+            restoreFromLink(path)
+            buildBlood()
+            assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+        }
     }
 
     @Test fun removesFilesOfAnEarlierBinding() {
@@ -211,9 +300,7 @@ class MarrowPluginTest {
             buildBlood()
             assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
             replaceByLink(path)
-            val output = gradle("buildBloodJvm", "--configuration-cache").buildAndFail().output
-            assertContains(output, "${path.name}: is a symbolic link")
-            assertContains(output, "Reusing configuration cache.")
+            assertRejectsLink(path)
             restoreFromLink(path)
         }
 
@@ -295,6 +382,22 @@ class MarrowPluginTest {
         }
     }
 
+    /** The bound package depends on `shared` by its path, and `shared` depends on `deep` by its name. */
+    private fun writeWorkspace() {
+        workspace.writeText("Workspace { members: [\"blood\", \"libs/*\"] }\n")
+        manifest.edit("Package {\n", "Package {\n    deps: [Dep { name: \"shared\", source: .Path { path: \"../libs/shared\" } }]\n")
+        root.resolve("blood/probe.blood").edit("probe_shadow / probe_rt_last_trap_code", "probe_shadow / probe_rt_last_trap_code + shared.adjust()")
+        writePackage("shared", "deps: [Dep { name: \"deep\" }]", "pub fn adjust() -> i32 { deep.base() }")
+        writePackage("deep", "", "pub fn base() -> i32 { 0 }")
+        writePackage("other", "", "pub fn unused() -> i32 { 0 }")
+    }
+
+    private fun writePackage(name: String, fields: String, code: String) {
+        val directory = root.resolve("libs/$name").apply { mkdirs() }
+        directory.resolve("package.blood").writeText("Package {\n    name: \"$name\"\n    $fields\n}\n")
+        directory.resolve("$name.blood").writeText("namespace $name\n\n$code\n")
+    }
+
     private fun writeStandardLibrary(directory: File) {
         directory.mkdirs()
         directory.resolve("package.blood").writeText("Package {\n    name: \"std\"\n    trust: .Std\n}\n")
@@ -309,6 +412,12 @@ class MarrowPluginTest {
     private fun restoreFromLink(path: File) {
         Files.delete(path.toPath())
         Files.move(linked.toPath(), path.toPath())
+    }
+
+    private fun assertRejectsLink(link: File) {
+        val output = gradle("buildBloodJvm", "--configuration-cache").buildAndFail().output
+        assertContains(output, "${link.name}: is a symbolic link")
+        assertContains(output, "Reusing configuration cache.")
     }
 
     private fun buildBlood() = gradle("buildBloodJvm", "--configuration-cache").build().outcome("buildBloodJvm")
