@@ -32,11 +32,14 @@ class GeneratedBindingsTest {
 
     @Test fun callsBloodFromTheJvmAndKotlinNative() {
         prepare(marrow, File(System.getProperty("marrow.native")))
-        prepare(words, File(resource("words").toURI()))
+        prepare(words, File(resource("words").toURI()), "words_each")
         prepare(probe, File(resource("probe").toURI()))
-        prepare(names, File(resource("names").toURI()))
+        prepare(names, File(resource("names").toURI()), "names_bridge__packed_ByteArray")
         prepare(hidden, File(resource("hidden").toURI()))
-        prepare(taken, File(resource("taken").toURI()))
+        prepare(
+            taken, File(resource("taken").toURI()),
+            "taken_bridge___trap_message", "taken_bridge_divide", "throw_new", "throw_new_", "throw_trap",
+        )
         prepare(stdio, File(resource("stdio").toURI()))
         prepare(string, File(resource("string").toURI()))
         File(resource("smoke").toURI()).copyRecursively(root, overwrite = true)
@@ -113,7 +116,7 @@ class GeneratedBindingsTest {
     private fun headers(spec: BindingSpec) = root.resolve("headers/${spec.library}")
 
     /** Builds both Blood libraries, generates the bindings from the emitted header and builds the JNI adapter. */
-    private fun prepare(spec: BindingSpec, packageSource: File) {
+    private fun prepare(spec: BindingSpec, packageSource: File, vararg excluded: String) {
         val source = root.resolve("blood/${spec.library}")
         packageSource.copyRecursively(source, overwrite = true)
         lib.mkdirs()
@@ -128,6 +131,10 @@ class GeneratedBindingsTest {
                 source,
             )
         }
+        assertEquals(
+            spec.copy(functions = spec.functions.sortedBy { it.symbol }),
+            spec.request(excluded.toSet()).resolve(header.readText()),
+        )
         generateBindings(spec, header.readText()).writeTo(root.resolve("generated/${spec.library}"))
         run(
             clang + listOf(

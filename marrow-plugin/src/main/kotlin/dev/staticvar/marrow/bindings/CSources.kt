@@ -6,9 +6,19 @@ import dev.staticvar.marrow.bindings.Parameter.Value
 import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 
 internal val BindingSpec.trapCode get() = "${runtimePrefix}_last_trap_code"
-internal val BindingSpec.trapCodeDeclaration get() = "extern int32_t $trapCode(void);"
+internal val BindingSpec.trapCodeDeclaration get() = runtimeDeclarations.getValue(trapCode)
 internal val BindingSpec.trapText get() = "${runtimePrefix}_last_trap_msg"
-internal val BindingSpec.trapTextDeclaration get() = "extern const char *$trapText(void);"
+internal val BindingSpec.trapTextDeclaration get() = runtimeDeclarations.getValue(trapText)
+
+/** The declarations that Blood adds to the header of every package, by symbol. */
+internal val BindingNames.runtimeDeclarations: Map<String, String>
+    get() = mapOf(
+        "${runtimePrefix}_thread_enter" to "extern int32_t ${runtimePrefix}_thread_enter(void);",
+        "${runtimePrefix}_thread_leave" to "extern void ${runtimePrefix}_thread_leave(void);",
+        "${runtimePrefix}_last_trap_code" to "extern int32_t ${runtimePrefix}_last_trap_code(void);",
+        "${runtimePrefix}_last_trap_msg" to "extern const char *${runtimePrefix}_last_trap_msg(void);",
+        "${runtimePrefix}_cdylib_last_trap" to "extern int32_t ${runtimePrefix}_cdylib_last_trap(void);",
+    )
 
 private val Slice.pointer get() = pointerTo(element)
 private val Slice.storagePointer get() = pointerTo(element.storage)

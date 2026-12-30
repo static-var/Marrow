@@ -1,0 +1,162 @@
+package dev.staticvar.marrow.bindings
+
+import dev.staticvar.marrow.bindings.Parameter.ReadSlice
+import dev.staticvar.marrow.bindings.Parameter.Value
+import dev.staticvar.marrow.bindings.Parameter.WriteSlice
+import java.io.Serializable
+
+/** Binds every export of a Blood package except [excluded]. Both [settings] and [excluded] name exports by their C symbols. */
+internal data class BindingRequest(
+    override val library: String,
+    override val kotlinPackage: String,
+    override val objectName: String = "Bindings",
+    val settings: Map<String, ExportSettings> = emptyMap(),
+    val excluded: Set<String> = emptySet(),
+) : BindingNames {
+    init {
+        requireValidNames()
+        val both = settings.keys intersect excluded
+        require(both.isEmpty()) { "Exports of '$library' have settings but are also excluded: ${both.joinToString()}" }
+    }
+}
+
+/** What the header cannot tell about one export. */
+internal data class ExportSettings(
+    /** The default is the symbol without the library prefix, in lower camel case. */
+    val kotlinName: String? = null,
+    val text: TextOverload? = null,
+    /** Names of the slices that get [ReadSlice.offset]. */
+    val offsets: Set<String> = emptySet(),
+) : Serializable
+
+/**
+ * Reads the exports from [header], the text that `blood build --emit-header` wrote for the library.
+ *
+ * Throws [IllegalArgumentException] with every export that needs a decision. It never leaves out an export silently.
+ * The functions are in the order of their symbols, so equal specs mean that two targets have the same exports.
+ */
+internal fun BindingRequest.resolve(header: String): BindingSpec {
+    val exports = readExports(header)
+    val symbols = exports.map { it.symbol }.toSet()
+    val problems = (settings.keys + excluded - symbols).map {
+        "$it: the package has settings or an exclusion for this symbol, but does not export it"
+    }.toMutableList()
+    val functions = exports.filter { it.symbol !in excluded }.sortedBy { it.symbol }.mapNotNull { export ->
+        try {
+            bind(export)
+        } catch (problem: IllegalArgumentException) {
+            problems += "${export.symbol}: ${problem.message}\n    ${export.declaration}"
+            null
+        }
+    }
+    require(problems.isEmpty()) { "Marrow cannot bind '$library':\n${problems.joinToString("\n") { "  $it" }}" }
+    return BindingSpec(library, kotlinPackage, objectName, functions)
+}
+
+private class Export(val declaration: String, val returns: String, val symbol: String, val arguments: String)
+
+/** Struct or union fields. The only parentheses are those of `_Alignas`, so this cannot match a function. */
+private const val FIELDS = """([\w *;\[\]\n]++|(?<=_Alignas)\(\d+\))*+"""
+
+/**
+ * Everything in the header that is not a function: comments, directives, and the types that exports use.
+ * A pattern matches only whole declarations that Blood writes, so a function next to or inside one stays in the text.
+ */
+private val notFunctions = Regex(
+    listOf(
+        """/\*[\s\S]*?\*/""",
+        """^#.*$""",
+        """^extern "C" \{$""",
+        """^\}$""",
+        """^enum \{\n[\w =,\n]*\};$""",
+        """^typedef (struct|union) [^;{}\n]*\{\n$FIELDS((?<=union )\{\n$FIELDS\} payload;\n)?\} \w+;$""",
+        """^typedef [^;\n]*;$""",
+        """^(_Static_assert|static_assert)\([^;\n]*\);$""",
+    ).joinToString("|"),
+    RegexOption.MULTILINE,
+)
+private val function = Regex("""extern ([\w *]*[ *])(\w+)\(([^()]*)\);""")
+
+/** Blood writes one declaration per line. Any other text may hide an export, so it is an error. */
+private fun BindingNames.readExports(header: String): List<Export> {
+    val lines = header.replace(notFunctions, "").lines().filter(String::isNotBlank)
+    val declarations = lines.map { line ->
+        val match = requireNotNull(function.matchEntire(line)) { "Marrow cannot read this line in the Blood header for '$library': $line" }
+        val (returns, symbol, arguments) = match.destructured
+        Export(line, returns.trim(), symbol, arguments)
+    }
+    val repeated = declarations.groupBy { it.symbol }.filterValues { it.size > 1 }.keys
+    require(repeated.isEmpty()) { "The Blood header for '$library' repeats declarations: ${repeated.joinToString()}" }
+
+    val (runtime, exports) = declarations.partition { it.symbol in runtimeDeclarations }
+    val missing = runtimeDeclarations.values - runtime.map { it.declaration }.toSet()
+    require(missing.isEmpty()) { "The Blood header for '$library' does not have these runtime declarations:\n${missing.joinToString("\n")}" }
+    return exports
+}
+
+private fun BindingRequest.bind(export: Export): BoundFunction {
+    require(!export.symbol.startsWith("${runtimePrefix}_")) {
+        "Blood reserves this name for its runtime. Rename the export or add ${export.exclusion}"
+    }
+    val returns = if (export.returns == "void") null else scalar(export.returns) ?: export.unsupported("result '${export.returns}'")
+    val parameters = export.readParameters()
+    val settings = settings[export.symbol] ?: ExportSettings()
+    val unknown = settings.offsets - parameters.filterIsInstance<ReadSlice>().map { it.name }.toSet()
+    require(unknown.isEmpty()) { "only a slice that Blood reads can have an offset, not ${unknown.joinToString()}" }
+
+    val function = try {
+        BoundFunction(
+            export.symbol,
+            settings.kotlinName ?: defaultKotlinName(export.symbol),
+            parameters.map { if (it is ReadSlice && it.name in settings.offsets) it.copy(offset = true) else it },
+            returns,
+            settings.text,
+        )
+    } catch (problem: IllegalArgumentException) {
+        throw IllegalArgumentException("${problem.message}. Change its settings or add ${export.exclusion}", problem)
+    }
+    if (function.declaration != export.declaration) export.unsupported("layout of this declaration")
+    return function
+}
+
+private val Export.exclusion get() = "exclude(\"$symbol\")"
+
+private fun Export.unsupported(part: String): Nothing =
+    throw IllegalArgumentException("Marrow does not support the $part. Add $exclusion")
+
+private val slicePointer = Regex("""(const )?(\w+) \*(\w+)_ptr""")
+
+private fun Export.readParameters(): List<Parameter> {
+    if (arguments == "void") return emptyList()
+    val remaining = ArrayDeque(arguments.split(", "))
+    return buildList {
+        while (remaining.isNotEmpty()) {
+            val argument = remaining.removeFirst()
+            val slice = readSlice(argument, remaining.firstOrNull())
+            if (slice != null) remaining.removeFirst()
+            add(slice ?: readValue(argument) ?: unsupported("argument '$argument'"))
+        }
+    }
+}
+
+private val scalarArgument = Regex("""(\w+) (\w+)""")
+
+private fun readValue(argument: String): Value? {
+    val (type, name) = scalarArgument.matchEntire(argument)?.destructured ?: return null
+    return scalar(type)?.let { Value(name, it) }
+}
+
+/** A slice is a pointer and the length that follows it. A pointer without its length is something else. */
+private fun readSlice(pointer: String, length: String?): Parameter.Slice? {
+    val (const, type, name) = slicePointer.matchEntire(pointer)?.destructured ?: return null
+    if (length != "size_t ${name}_len") return null
+    val element = scalar(type) ?: return null
+    return if (const.isEmpty()) WriteSlice(name, element) else ReadSlice(name, element)
+}
+
+private fun scalar(c: String) = Scalar.entries.find { it.c == c }
+
+private fun BindingNames.defaultKotlinName(symbol: String): String =
+    symbol.removePrefix("${library}_").split('_').filter(String::isNotEmpty)
+        .joinToString("") { word -> word.replaceFirstChar(Char::uppercaseChar) }
+        .replaceFirstChar(Char::lowercaseChar)

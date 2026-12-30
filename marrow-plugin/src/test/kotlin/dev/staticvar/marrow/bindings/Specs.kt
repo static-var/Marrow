@@ -159,6 +159,19 @@ val hidden = BindingSpec(
     ),
 )
 
+/** Asks for this spec without the types, which [resolve] must find in the header. */
+internal fun BindingSpec.request(excluded: Set<String>) = BindingRequest(
+    library, kotlinPackage, objectName,
+    functions.associate { function ->
+        function.symbol to ExportSettings(
+            function.kotlinName,
+            function.text,
+            function.parameters.filter { it.hasOffset }.map { it.name }.toSet(),
+        )
+    },
+    excluded,
+)
+
 private fun divider(library: String) =
     BindingSpec(library, library, "Divider", listOf(binary("${library}_divide", "divide", INT32)))
 

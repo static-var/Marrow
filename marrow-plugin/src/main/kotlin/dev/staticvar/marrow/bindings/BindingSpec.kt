@@ -3,16 +3,15 @@ package dev.staticvar.marrow.bindings
 import java.io.Serializable
 
 /**
- * The exported Blood functions to bind, and the names of everything generated for them.
+ * The names of everything that Marrow builds and generates for one Blood package.
  *
  * Every native name derives from [library], so two libraries can live in one application.
  */
-data class BindingSpec(
-    val library: String,
-    val kotlinPackage: String,
-    val objectName: String,
-    val functions: List<BoundFunction>,
-) : Serializable {
+interface BindingNames : Serializable {
+    val library: String
+    val kotlinPackage: String
+    val objectName: String
+
     /** Pass to `blood build --rt-prefix`. */
     val runtimePrefix get() = "${library}_rt"
 
@@ -27,20 +26,34 @@ data class BindingSpec(
 
     /** `System.loadLibrary` name of the compiled JNI adapter. */
     val jniLibrary get() = "${library}_jni"
+}
 
+internal fun BindingNames.requireValidNames() {
+    require(library.matches(Regex("[a-z][a-z0-9_]*"))) {
+        "Library name '$library' must start with a lowercase letter and use lowercase letters, digits and underscores"
+    }
+    kotlinPackage.split('.').forEach { requireKotlinName(it, "Package segment") }
+    requireKotlinName(objectName, "Object name")
+}
+
+/** The exported Blood functions to bind, and the names of everything generated for them. */
+data class BindingSpec(
+    override val library: String,
+    override val kotlinPackage: String,
+    override val objectName: String,
+    val functions: List<BoundFunction>,
+) : BindingNames {
     internal val bloodDylib get() = "lib$bloodLibrary.dylib"
     internal val jniDylib get() = "lib$jniLibrary.dylib"
     internal val bridgePrefix get() = "${library}_bridge"
     internal val cinteropPackage get() = "$kotlinPackage.c"
 
     init {
-        require(library.matches(Regex("[a-z][a-z0-9_]*"))) {
-            "Library name '$library' must start with a lowercase letter and use lowercase letters, digits and underscores"
+        requireValidNames()
+        require(functions.isNotEmpty()) { "There is no function to bind in '$library'" }
+        for ((name, sharing) in functions.groupBy { it.kotlinName }) require(sharing.size == 1) {
+            "Kotlin function name '$name' repeated in '$library' for ${sharing.joinToString { it.symbol }}. Set another kotlinName for all but one"
         }
-        kotlinPackage.split('.').forEach { requireKotlinName(it, "Package segment") }
-        requireKotlinName(objectName, "Object name")
-        require(functions.isNotEmpty()) { "Select at least one function to bind in '$library'" }
-        requireUnique(functions.map { it.kotlinName }, "Kotlin function name", library)
     }
 }
 
@@ -58,7 +71,7 @@ data class BoundFunction(
 ) : Serializable {
     init {
         requireIdentifier(symbol, "Symbol")
-        requireKotlinName(kotlinName, "Function name")
+        requireKotlinName(kotlinName, "kotlinName")
         parameters.forEach { requireIdentifier(it.name, "Parameter name") }
         // Kotlin/Native cannot take the address of a BooleanArray element.
         for ((_, slice) in slices) require(slice.element != Scalar.BOOL) { "Slice '${slice.name}' in '$symbol' cannot have BOOL elements" }
@@ -80,6 +93,9 @@ data class BoundFunction(
         val textArguments = parameters.count { it !is Parameter.WriteSlice }
         require(text == null || kotlinName != "equals" || textArguments > 1) {
             "Any.equals(Any?) hides the text overload of '$symbol'. Choose another Kotlin name than 'equals'"
+        }
+        require(!clashesWithInheritedMember) {
+            "Every Kotlin or Java object has a function '$kotlinName' with the parameters of '$symbol'. Choose another Kotlin name"
         }
     }
 }
@@ -158,6 +174,19 @@ internal val BoundFunction.returnsPacked
     get() = when (returns) {
         null, Scalar.INT64, Scalar.UINT64, Scalar.DOUBLE -> false
         else -> true
+    }
+
+/** Whether this function clashes with or overrides one from `Any` or `java.lang.Object`. The JVM ignores the sign of a type. */
+private val BoundFunction.clashesWithInheritedMember: Boolean
+    get() {
+        val types = parameters.map { (it as? Parameter.Value)?.type?.storage }
+        return when (kotlinName) {
+            "toString", "hashCode" -> types.isEmpty()
+            "notify", "notifyAll", "finalize" -> types.isEmpty() && returns == null
+            "wait" -> returns == null &&
+                types in listOf(emptyList(), listOf(Scalar.INT64), listOf(Scalar.INT64, Scalar.INT32))
+            else -> false
+        }
     }
 
 private val Parameter?.isWholeText get() = this is Parameter.ReadSlice && element == Scalar.UINT8 && !offset
