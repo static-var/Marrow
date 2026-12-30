@@ -75,9 +75,25 @@ class MarrowPluginTest {
         assertContains(gradle("generateMarrowBindings").buildAndFail().output, "Marrow needs Blood 0.0.26")
     }
 
+    @Test fun linksLinuxTestsAndThenHasNothingToDo() {
+        val tasks = arrayOf("linkDebugTestLinuxX64", "linkDebugTestLinuxArm64", "--configuration-cache")
+        gradle(*tasks).build()
+
+        val again = gradle(*tasks).build()
+        for (task in listOf("buildBloodLinuxX64", "buildBloodLinuxArm64", "linkDebugTestLinuxX64", "linkDebugTestLinuxArm64")) {
+            assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(task), task)
+        }
+    }
+
+    @Test fun needsTheLinuxLinkerOnlyForLinuxTargets() {
+        buildScript.edit("marrow {\n", "marrow {\n    llvmBin = file(\"no-linker\")\n")
+        gradle("jvmJar", "compileKotlinMacosArm64").build()
+        assertContains(gradle("buildBloodLinuxX64").buildAndFail().output, "Marrow needs ld.lld for Linux targets")
+    }
+
     @Test fun rejectsAnUnsupportedTarget() {
-        buildScript.edit("    macosArm64()\n", "    macosArm64()\n    linuxX64()\n")
-        assertContains(gradle("help").buildAndFail().output, "Marrow does not support the Kotlin target 'linuxX64'")
+        buildScript.edit("    macosArm64()\n", "    macosArm64()\n    mingwX64()\n")
+        assertContains(gradle("help").buildAndFail().output, "Marrow does not support the Kotlin target 'mingwX64'")
     }
 
     private fun gradle(vararg arguments: String) = GradleRunner.create()

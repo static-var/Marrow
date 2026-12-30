@@ -27,6 +27,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
+import org.jetbrains.kotlin.konan.target.PlatformManager
 
 private const val BLOOD_VERSION = "0.0.26"
 
@@ -69,6 +70,16 @@ abstract class BuildBlood : MarrowTask() {
     @get:Optional
     abstract val ndk: Property<String>
 
+    /** See [MarrowExtension.llvmBin]. Only Linux targets use it. */
+    @get:Input
+    @get:Optional
+    abstract val llvmBin: Property<String>
+
+    /** The Kotlin/Native distribution whose LLVM is the default for [llvmBin]. */
+    @get:Input
+    @get:Optional
+    abstract val konanHome: Property<String>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -92,6 +103,7 @@ abstract class BuildBlood : MarrowTask() {
 
         val header = output.resolve(spec.bloodHeader)
         val library = output.resolve(target.get().bloodFile(spec))
+        val linux = if (target.get().isLinux) linuxEnvironment() else emptyMap()
         processes.exec {
             workingDir(source)
             commandLine(
@@ -99,12 +111,30 @@ abstract class BuildBlood : MarrowTask() {
                 "--rt-prefix", spec.runtimePrefix, "--emit-header", header, "-o", library,
             )
             ndk.orNull?.let { environment("ANDROID_NDK_HOME", it) }
+            environment(linux)
         }
         checkDeclarations(spec, header.readText())
         if (target.get() == NativeTarget.JVM) {
             processes.exec { commandLine("install_name_tool", "-id", "@rpath/${library.name}", library) }
             processes.exec { commandLine("codesign", "--force", "--sign", "-", library) }
         }
+    }
+
+    private fun linuxEnvironment(): Map<String, String> {
+        val bin = llvmBin.orNull ?: kotlinNativeLlvm()
+        check(File(bin, "ld.lld").canExecute()) {
+            "Marrow needs ld.lld for Linux targets, but $bin does not have it. " +
+                "Set marrow.llvmBin or BLOOD_LLVM_BIN to the bin directory of an LLVM with lld, " +
+                "or remove both to use the LLVM of Kotlin/Native."
+        }
+        // Blood requires AVX2 or LSE by default. Kotlin/Native binaries run on any x86-64 or ARMv8 CPU.
+        return mapOf("BLOOD_LLVM_BIN" to bin, "BLOOD_CPU" to "generic")
+    }
+
+    private fun kotlinNativeLlvm(): String {
+        val host = PlatformManager(konanHome.get()).hostPlatform
+        host.downloadDependencies()
+        return "${host.absoluteLlvmHome}/bin"
     }
 }
 

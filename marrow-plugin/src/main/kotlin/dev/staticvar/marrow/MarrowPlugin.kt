@@ -25,6 +25,7 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeCompilation
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import org.jetbrains.kotlin.gradle.targets.native.internal.KotlinNativeDownloadTask
 import org.jetbrains.kotlin.konan.target.KonanTarget
 
 internal const val ANDROID_API = 28
@@ -45,6 +46,12 @@ interface MarrowExtension {
 
     /** An NDK in the Android SDK that the Android plugin uses. */
     val ndkVersion: Property<String>
+
+    /**
+     * The `bin` directory of an LLVM with `ld.lld`, for Linux targets.
+     * The default is the `BLOOD_LLVM_BIN` environment variable, then the LLVM that Kotlin/Native downloads.
+     */
+    val llvmBin: DirectoryProperty
 }
 
 /** Builds one Blood package for the targets of a Kotlin Multiplatform module and adds the generated bindings to it. */
@@ -53,6 +60,7 @@ class MarrowPlugin : Plugin<Project> {
         project.pluginManager.apply("org.jetbrains.kotlin.multiplatform")
         val marrow = project.extensions.create<MarrowExtension>("marrow")
         marrow.ndkVersion.convention("30.0.16248370")
+        marrow.llvmBin.convention(project.layout.dir(project.providers.environmentVariable("BLOOD_LLVM_BIN").map(::File)))
         val tasks = MarrowTasks(project, marrow)
 
         val kotlin = project.extensions.getByType<KotlinMultiplatformExtension>()
@@ -80,7 +88,7 @@ private fun KotlinTarget.bind(project: Project, tasks: MarrowTasks) {
 
 private fun unsupported(target: KotlinTarget): Nothing = throw GradleException(
     "Marrow does not support the Kotlin target '${target.name}'. " +
-        "Use jvm, macosArm64, iosArm64, iosSimulatorArm64 or the Android library target.",
+        "Use jvm, macosArm64, iosArm64, iosSimulatorArm64, linuxX64, linuxArm64 or the Android library target.",
 )
 
 private fun KotlinTarget.main(configure: KotlinCompilation<*>.() -> Unit) =
@@ -92,13 +100,17 @@ private fun bindNative(target: KotlinNativeTarget, project: Project, tasks: Marr
             KonanTarget.MACOS_ARM64 -> NativeTarget.MACOS
             KonanTarget.IOS_ARM64 -> NativeTarget.IOS
             KonanTarget.IOS_SIMULATOR_ARM64 -> NativeTarget.IOS_SIMULATOR
+            KonanTarget.LINUX_X64 -> NativeTarget.LINUX_X64
+            KonanTarget.LINUX_ARM64 -> NativeTarget.LINUX_ARM64
             else -> unsupported(target)
         },
     ).flatMap { it.outputDirectory }
     val c = tasks.generate.flatMap { it.c }
-    target.compilerOptions.freeCompilerArgs.add(
-        "-Xoverride-konan-properties=minVersion.macos=$MACOS_VERSION;minVersion.ios=$IOS_VERSION",
-    )
+    if (target.konanTarget.family.isAppleFamily) {
+        target.compilerOptions.freeCompilerArgs.add(
+            "-Xoverride-konan-properties=minVersion.macos=$MACOS_VERSION;minVersion.ios=$IOS_VERSION",
+        )
+    }
     target.main {
         defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.native })
         val interop = (this as KotlinNativeCompilation).cinterops.create("marrow") {
@@ -163,6 +175,12 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
             toolchain.set(marrow.toolchain)
             this.target.set(target)
             if (target == NativeTarget.ANDROID) ndk.set(this@MarrowTasks.ndk)
+            if (target.isLinux) {
+                val kotlinNative = project.tasks.named<KotlinNativeDownloadTask>("downloadKotlinNativeDistribution")
+                dependsOn(kotlinNative)
+                llvmBin.set(marrow.llvmBin.map { it.asFile.path })
+                konanHome.set(kotlinNative.flatMap { it.konanHome }.map { it.asFile.path })
+            }
             outputDirectory.set(output.map { it.dir("blood/${target.triple}-${target.emit}") })
         }
     }

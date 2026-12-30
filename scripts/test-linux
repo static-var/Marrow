@@ -1,0 +1,21 @@
+#!/bin/bash
+# Links the Kotlin/Native Linux tests on this Mac and runs them in Debian containers. Needs Docker with x86-64 emulation.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+image=debian:bookworm-slim
+modules=(. samples/words)
+build-brief ./gradlew linkDebugTestLinuxX64 linkDebugTestLinuxArm64 \
+    :samples:words:linkDebugTestLinuxX64 :samples:words:linkDebugTestLinuxArm64
+
+run() {
+    echo "== $1 on $3 =="
+    docker run --rm --network none --platform "$3" -v "$PWD/$1/build/bin/$2/debugTest:/test:ro" "$image" \
+        sh -c 'uname -m && exec /test/test.kexe'
+}
+status=0
+for target in linuxX64:linux/amd64 linuxArm64:linux/arm64; do
+    for module in "${modules[@]}"; do
+        run "$module" "${target%%:*}" "${target#*:}" || status=1
+    done
+done
+exit $status

@@ -28,6 +28,8 @@ marrow {
 kotlin {
     jvm()
     macosArm64()
+    linuxX64()
+    linuxArm64()
     sourceSets.commonTest.dependencies { implementation(kotlin("test")) }
 }
 

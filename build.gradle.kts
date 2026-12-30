@@ -47,6 +47,8 @@ kotlin {
     macosArm64()
     iosArm64()
     iosSimulatorArm64()
+    linuxX64()
+    linuxArm64()
     sourceSets {
         commonTest.dependencies { implementation(kotlin("test")) }
         getByName("androidDeviceTest").kotlin.srcDir("src/jvmTest/kotlin")
