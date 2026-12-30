@@ -44,12 +44,17 @@ data class BindingSpec(
     }
 }
 
-/** One selected export. Parameter names, types and order must match the declaration in the emitted header. */
+/**
+ * One selected export. Parameter names, types and order must match the declaration in the emitted header.
+ *
+ * [text] adds a `String` overload in common Kotlin. The call that takes arrays stays the same.
+ */
 data class BoundFunction(
     val symbol: String,
     val kotlinName: String,
     val parameters: List<Parameter>,
     val returns: Scalar? = null,
+    val text: TextOverload? = null,
 ) : Serializable {
     init {
         requireIdentifier(symbol, "Symbol")
@@ -62,7 +67,38 @@ data class BoundFunction(
             "Parameter name",
             symbol,
         )
+        when (text) {
+            null -> {}
+            TextOverload.INPUT -> require(slices.singleOrNull()?.value.isWholeText) {
+                "Text input in '$symbol' needs a UINT8 ReadSlice without an offset as the only slice"
+            }
+            TextOverload.TRANSFORM -> require(
+                parameters.size == 2 && parameters[0].isWholeText &&
+                    (parameters[1] as? Parameter.WriteSlice)?.element == Scalar.UINT8 && returns == Scalar.UINT64,
+            ) { "Text transform in '$symbol' needs a UINT8 ReadSlice without an offset, then a UINT8 WriteSlice, and must return UINT64" }
+        }
+        val textArguments = parameters.count { it !is Parameter.WriteSlice }
+        require(text == null || kotlinName != "equals" || textArguments > 1) {
+            "Any.equals(Any?) hides the text overload of '$symbol'. Choose another Kotlin name than 'equals'"
+        }
     }
+}
+
+/**
+ * States that the `[u8]` slices of a function hold UTF-8 text. The header cannot tell text from binary data.
+ *
+ * The overload throws `CharacterCodingException` for a `String` or a result that is not valid Unicode.
+ */
+enum class TextOverload {
+    /** The only slice is a `String`. The scalar parameters and the result do not change. */
+    INPUT,
+
+    /**
+     * A `([u8], mut [u8]) -> u64` function takes and returns a `String`. Blood writes the result to the start of
+     * the output and returns its length in bytes. The output has the size of the encoded input, and a longer
+     * result throws `IllegalStateException`.
+     */
+    TRANSFORM,
 }
 
 sealed interface Parameter : Serializable {
@@ -117,6 +153,7 @@ internal val Scalar.storage
         else -> this
     }
 
+private val Parameter?.isWholeText get() = this is Parameter.ReadSlice && element == Scalar.UINT8 && !offset
 internal val Parameter.hasOffset get() = this is Parameter.ReadSlice && offset
 internal val Parameter.offsetName get() = "${name}Offset"
 internal val Parameter.offsetMessage get() = "$offsetName is outside $name"

@@ -4,6 +4,8 @@ import dev.staticvar.marrow.bindings.Parameter.ReadSlice
 import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 import dev.staticvar.marrow.bindings.Scalar.UINT64
 import dev.staticvar.marrow.bindings.Scalar.UINT8
+import dev.staticvar.marrow.bindings.TextOverload.INPUT
+import dev.staticvar.marrow.bindings.TextOverload.TRANSFORM
 
 plugins {
     kotlin("multiplatform")
@@ -21,9 +23,10 @@ marrow {
         kotlinPackage = "dev.staticvar.marrow.samples.words",
         objectName = "Bindings",
         functions = listOf(
-            BoundFunction("words_count", "count", listOf(ReadSlice("text", UINT8)), UINT64),
-            BoundFunction("words_average", "average", listOf(ReadSlice("text", UINT8)), UINT64),
-            BoundFunction("words_tidy", "tidy", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64),
+            BoundFunction("words_count", "count", listOf(ReadSlice("text", UINT8)), UINT64, INPUT),
+            BoundFunction("words_average", "average", listOf(ReadSlice("text", UINT8)), UINT64, INPUT),
+            // Tidying only removes bytes, so the output always fits in the size of the input.
+            BoundFunction("words_tidy", "tidy", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64, TRANSFORM),
         ),
     )
 }

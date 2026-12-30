@@ -1,0 +1,15 @@
+/// Copies the input to the output.
+@export("names_copy")
+pub fn copy(kotlin: [u8], mut out: [u8]) -> u64 {
+    for i in 0..kotlin.len() { out[i] = kotlin[i] }
+    kotlin.len()
+}
+
+@export("names_negate")
+pub fn negate(value: i32) -> i32 { 0 - value }
+
+/// Traps unless the first byte is `expected`.
+@export("names_expect_first")
+pub fn expect_first(text: [u8], expected: u8) {
+    assert text[0] == expected
+}

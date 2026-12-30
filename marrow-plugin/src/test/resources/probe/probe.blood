@@ -116,3 +116,28 @@ pub fn accumulate(samples: [i16], weights: [f64], gain: f32, mut totals: [i64], 
 pub fn select(values: [i32], mask: [u32], mut out: [u32]) {
     for i in 0..out.len() { out[i] = if mask[i] > 2147483647 { mask[i] } else { (values[i] / 2).to_u32() } }
 }
+
+/// Traps unless the byte at `index` is `expected`.
+@export("probe_expect_byte")
+pub fn expect_byte(index: u64, object: [u8], expected: u8) {
+    assert object[index] == expected
+}
+
+priv fn nibble(digit: u8) -> u8 { if digit > '9' { digit - 'A' + 10 } else { digit - '0' } }
+
+/// Writes one byte for each pair of digits `0-9A-F`, then fills the output with a byte that UTF-8 never uses.
+@export("probe_from_hex")
+pub fn from_hex(object: [u8], mut out: [u8]) -> u64 {
+    let length = object.len() / 2
+    for i in 0..length { out[i] = nibble(object[2 * i]) * 16 + nibble(object[2 * i + 1]) }
+    for i in length..out.len() { out[i] = 255 }
+    length
+}
+
+/// Returns the decimal number in `digits` as the length of the output and writes nothing.
+@export("probe_claim")
+pub fn claim(digits: [u8], mut out: [u8]) -> u64 {
+    let length = 0u64
+    for i in 0..digits.len() { length = length * 10 + (digits[i] - '0').to_u64() }
+    length
+}

@@ -83,6 +83,13 @@ val probe = BindingSpec(
             "probe_select", "select",
             listOf(ReadSlice("values", INT32), ReadSlice("mask", UINT32), WriteSlice("out", UINT32)),
         ),
+        BoundFunction(
+            "probe_expect_byte", "expectByte",
+            listOf(Value("index", UINT64), ReadSlice("object", UINT8), Value("expected", UINT8)),
+            text = TextOverload.INPUT,
+        ),
+        BoundFunction("probe_from_hex", "fromHex", listOf(ReadSlice("object", UINT8), WriteSlice("out", UINT8)), UINT64, TextOverload.TRANSFORM),
+        BoundFunction("probe_claim", "claim", listOf(ReadSlice("digits", UINT8), WriteSlice("out", UINT8)), UINT64, TextOverload.TRANSFORM),
         halve("probe_halve_i8", "halveByte", INT8),
         halve("probe_halve_i16", "halveShort", INT16),
         halve("probe_halve_i32", "halveInt", INT32),
@@ -93,6 +100,16 @@ val probe = BindingSpec(
         halve("probe_halve_u64", "halveULong", UINT64),
         halve("probe_halve_f32", "halveFloat", FLOAT),
         halve("probe_halve_f64", "halveDouble", DOUBLE),
+    ),
+)
+
+/** Names that also occur in the generated Kotlin code. */
+val names = BindingSpec(
+    "names", "names", "String",
+    listOf(
+        BoundFunction("names_copy", "copy", listOf(ReadSlice("kotlin", UINT8), WriteSlice("out", UINT8)), UINT64, TextOverload.TRANSFORM),
+        BoundFunction("names_negate", "ByteArray", listOf(Value("value", INT32)), INT32),
+        BoundFunction("names_expect_first", "equals", listOf(ReadSlice("text", UINT8), Value("expected", UINT8)), text = TextOverload.INPUT),
     ),
 )
 

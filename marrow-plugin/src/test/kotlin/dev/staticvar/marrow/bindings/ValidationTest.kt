@@ -5,6 +5,7 @@ import dev.staticvar.marrow.bindings.Parameter.Value
 import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 import dev.staticvar.marrow.bindings.Scalar.BOOL
 import dev.staticvar.marrow.bindings.Scalar.INT32
+import dev.staticvar.marrow.bindings.Scalar.INT8
 import dev.staticvar.marrow.bindings.Scalar.UINT32
 import dev.staticvar.marrow.bindings.Scalar.UINT64
 import dev.staticvar.marrow.bindings.Scalar.UINT8
@@ -61,6 +62,49 @@ class ValidationTest {
             val error = assertFailsWith<IllegalArgumentException> { BoundFunction("probe_flags", "flags", listOf(slice)) }
             assertContains(error.message!!, "Slice 'flags' in 'probe_flags' cannot have BOOL elements")
         }
+    }
+
+    @Test fun rejectsTextOverloadsForOtherShapes() {
+        fun bind(text: TextOverload, vararg parameters: Parameter, returns: Scalar? = UINT64) =
+            BoundFunction("probe_text", "text", parameters.toList(), returns, text)
+
+        val input = ReadSlice("text", UINT8)
+        val out = WriteSlice("out", UINT8)
+        bind(TextOverload.INPUT, input, returns = null)
+        bind(TextOverload.INPUT, Value("a", INT32), input, Value("b", BOOL))
+        bind(TextOverload.TRANSFORM, input, out)
+
+        val others = listOf(ReadSlice("text", UINT8, offset = true), ReadSlice("text", INT8), WriteSlice("text", UINT8), Value("text", UINT8))
+        for (other in others) {
+            assertFailsWith<IllegalArgumentException>("$other") { bind(TextOverload.INPUT, other) }
+            assertFailsWith<IllegalArgumentException>("$other") { bind(TextOverload.TRANSFORM, other, out) }
+        }
+        assertFailsWith<IllegalArgumentException> { bind(TextOverload.INPUT) }
+        assertFailsWith<IllegalArgumentException> { bind(TextOverload.INPUT, input, ReadSlice("key", UINT8)) }
+        assertFailsWith<IllegalArgumentException> { bind(TextOverload.INPUT, input, out) }
+
+        assertFailsWith<IllegalArgumentException> { bind(TextOverload.TRANSFORM, input) }
+        assertFailsWith<IllegalArgumentException> { bind(TextOverload.TRANSFORM, out, input) }
+        assertFailsWith<IllegalArgumentException> { bind(TextOverload.TRANSFORM, input, ReadSlice("out", UINT8)) }
+        assertFailsWith<IllegalArgumentException> { bind(TextOverload.TRANSFORM, input, WriteSlice("out", INT8)) }
+        assertFailsWith<IllegalArgumentException> { bind(TextOverload.TRANSFORM, input, out, Value("limit", INT32)) }
+        for (returns in Scalar.entries - UINT64 + null) {
+            assertFailsWith<IllegalArgumentException>("$returns") { bind(TextOverload.TRANSFORM, input, out, returns = returns) }
+        }
+    }
+
+    @Test fun rejectsATextOverloadThatAnyEqualsHides() {
+        fun bind(text: TextOverload?, vararg parameters: Parameter) =
+            BoundFunction("probe_equals", "equals", parameters.toList(), UINT64, text)
+
+        val input = ReadSlice("text", UINT8)
+        val out = WriteSlice("out", UINT8)
+        for (hidden in listOf({ bind(TextOverload.INPUT, input) }, { bind(TextOverload.TRANSFORM, input, out) })) {
+            assertContains(assertFailsWith<IllegalArgumentException> { hidden() }.message!!, "Choose another Kotlin name")
+        }
+        bind(TextOverload.INPUT, input, Value("seed", INT32))
+        bind(null, input)
+        bind(null, input, out)
     }
 
     @Test fun rejectsCallbacksAndShowsTheRealDeclaration() {

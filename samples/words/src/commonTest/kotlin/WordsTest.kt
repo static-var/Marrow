@@ -36,6 +36,23 @@ class WordsTest {
     }
 
     @Test fun rejectsTextThatUtf8CannotEncode() {
-        assertFailsWith<CharacterCodingException> { Words.count("\uD83D") }
+        for (text in listOf("\uD83D", "a \uDC4B b", "\uDC4B\uD83D")) {
+            assertFailsWith<CharacterCodingException> { Words.count(text) }
+            assertFailsWith<CharacterCodingException> { Words.averageBytes(text) }
+            assertFailsWith<CharacterCodingException> { Words.tidy(text) }
+        }
+    }
+
+    @Test fun keepsZeroCharacters() {
+        assertEquals(3, Words.averageBytes("a\u0000b"))
+        assertEquals("a\u0000b \u0000", Words.tidy(" a\u0000b  \u0000"))
+    }
+
+    @Test fun rawCallsAcceptBytesThatAreNotText() {
+        val bytes = byteArrayOf(-1, 32, 32, 0, -64)
+        assertEquals(2uL, Bindings.count(bytes))
+        val out = ByteArray(4)
+        assertEquals(4uL, Bindings.tidy(bytes, out))
+        assertContentEquals(byteArrayOf(-1, 32, 0, -64), out)
     }
 }

@@ -5,8 +5,49 @@ import dev.staticvar.marrow.bindings.Parameter.Value
 
 internal fun commonKotlin(spec: BindingSpec) = buildString {
     appendFileHeader(spec)
+    if (spec.functions.any { it.text != null }) appendTextImports()
     appendLine("internal expect object ${spec.objectName} {")
     spec.functions.forEach { appendLine("    ${it.kotlinSignature}") }
+    appendLine("}")
+    for (function in spec.functions) {
+        when (function.text) {
+            null -> {}
+            TextOverload.INPUT -> appendTextInput(spec, function)
+            TextOverload.TRANSFORM -> appendTextTransform(spec, function)
+        }
+    }
+}
+
+/**
+ * A spec can also use the names `String`, `ByteArray` and `kotlin`, but not a name that starts with an underscore.
+ * An alias hides the original name, so the array signatures need `ByteArray` as a separate import.
+ */
+private fun StringBuilder.appendTextImports() {
+    appendLine("import kotlin.ByteArray")
+    appendLine("import kotlin.ByteArray as _ByteArray")
+    appendLine("import kotlin.String as _String")
+    appendLine()
+}
+
+/** An expect object cannot contain code, so the overloads are extensions. */
+private fun StringBuilder.appendTextInput(spec: BindingSpec, function: BoundFunction) {
+    val parameters = function.parameters.joinToString { "${it.kotlinName}: ${if (it is Value) it.type.kotlin else "_String"}" }
+    val arguments = function.parameters.joinToString { if (it is Value) it.kotlinName else it.encoded }
+    appendLine()
+    appendLine("internal fun ${spec.objectName}.${function.kotlinName}($parameters)${function.kotlinResult} =")
+    appendLine("    this.${function.kotlinName}($arguments)")
+}
+
+/** Checks the length as a ULong, because a large one can become a valid Int. */
+private fun StringBuilder.appendTextTransform(spec: BindingSpec, function: BoundFunction) {
+    val text = function.parameters.first()
+    appendLine()
+    appendLine("internal fun ${spec.objectName}.${function.kotlinName}(${text.kotlinName}: _String): _String {")
+    appendLine("    val _input = ${text.encoded}")
+    appendLine("    val _output = _ByteArray(_input.size)")
+    appendLine("    val _length = this.${function.kotlinName}(_input, _output)")
+    appendLine("    check(_length <= _output.size.toULong()) { \"${function.symbol} returned \$_length bytes for an output of \${_output.size}\" }")
+    appendLine("    return _output.decodeToString(endIndex = _length.toInt(), throwOnInvalidSequence = true)")
     appendLine("}")
 }
 
@@ -117,7 +158,11 @@ private val BoundFunction.kotlinSignature: String
                 is Slice -> listOfNotNull("${it.kotlinName}: ${it.element.storage.kotlin}Array", "${it.offsetName}: Int".takeIf { _ -> it.hasOffset })
             }
         }
-        return "fun $kotlinName(${arguments.joinToString()})${returns?.let { ": ${it.kotlin}" }.orEmpty()}"
+        return "fun $kotlinName(${arguments.joinToString()})$kotlinResult"
     }
+
+private val BoundFunction.kotlinResult get() = returns?.let { ": ${it.kotlin}" }.orEmpty()
+
+private val Parameter.encoded get() = "$kotlinName.encodeToByteArray(throwOnInvalidSequence = true)"
 
 private val Parameter.kotlinName get() = if (name in kotlinKeywords) "`$name`" else name

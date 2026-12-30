@@ -27,6 +27,7 @@ class GeneratedBindingsTest {
         prepare(marrow, File(System.getProperty("marrow.native")))
         prepare(words, File(resource("words").toURI()))
         prepare(probe, File(resource("probe").toURI()))
+        prepare(names, File(resource("names").toURI()))
         File(resource("smoke").toURI()).copyRecursively(root, overwrite = true)
 
         val output = GradleRunner.create()
