@@ -178,15 +178,20 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
             toolchainArchive.set(
                 project.layout.settingsDirectory.file(project.providers.gradleProperty(BloodInstaller.ARCHIVE_PROPERTY)),
             )
-            offline.set(project.gradle.startParameter.isOffline)
+            val gradleIsOffline = project.gradle.startParameter.isOffline
+            offline.set(
+                project.providers.environmentVariable("BLOOD_OFFLINE").map { gradleIsOffline || isOffline(it) }.orElse(gradleIsOffline),
+            )
+            bloodSettings.set(project.providers.environmentVariablesPrefixedBy("BLOOD_").map(::userSettings))
             requestedToolchain.set(project.providers.environmentVariable("BLOOD_TOOLCHAIN"))
             this.target.set(target)
             if (target == NativeTarget.ANDROID) ndk.set(this@MarrowTasks.ndk)
             if (target.isLinux) {
                 val kotlinNative = project.tasks.named<KotlinNativeDownloadTask>("downloadKotlinNativeDistribution")
-                dependsOn(kotlinNative)
                 llvmBin.set(marrow.llvmBin.map { it.asFile.path })
-                konanHome.set(kotlinNative.flatMap { it.konanHome }.map { it.asFile.path })
+                konanHome.set(project.provider { kotlinNative.get().konanHome.get().asFile.path })
+                // The Kotlin task downloads the LLVM even if Gradle is offline.
+                if (gradleIsOffline) mustRunAfter(kotlinNative) else dependsOn(kotlinNative)
             }
             outputDirectory.set(output.map { it.dir("blood/${target.triple}-${target.emit}") })
             localDependencies.set(output.map { it.file("dependencies/${target.triple}-${target.emit}.txt") })

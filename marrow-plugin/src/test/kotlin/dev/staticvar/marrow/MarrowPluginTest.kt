@@ -7,12 +7,15 @@ import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipFile
 import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.createTempDirectory
 import kotlin.io.path.deleteRecursively
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
@@ -44,7 +47,7 @@ class MarrowPluginTest {
     private var bloodVersion = Release.bloodVersion
 
     @BeforeTest fun restoreConsumer() {
-        for (path in listOf("build", "src", "blood", "std", "linked", "libs")) root.resolve(path).toPath().deleteRecursively()
+        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan")) root.resolve(path).toPath().deleteRecursively()
         workspace.delete()
         lockFile.delete()
         File(resource("consumer").toURI()).copyRecursively(root, overwrite = true)
@@ -190,8 +193,13 @@ class MarrowPluginTest {
         assertFalse(toolchains.exists())
 
         val offline = arrayOf("buildBloodJvm", "--offline", "--configuration-cache")
-        assertContains(gradle(*offline, archive = null).buildAndFail().output, "Gradle is offline")
+        assertContains(gradle(*offline, archive = null).buildAndFail().output, "the build is offline")
         assertEquals(emptyList(), installations())
+        environment = mapOf("BLOOD_OFFLINE" to "1")
+        // The proxy stops a download if Marrow ignores the variable.
+        val noNetwork = arrayOf("-Dhttps.proxyHost=127.0.0.1", "-Dhttps.proxyPort=1")
+        assertContains(gradle("buildBloodJvm", *noNetwork, archive = null).buildAndFail().output, "the build is offline")
+        environment = emptyMap()
         gradle(*offline).build()
         assertEquals(1, installations().size)
         root.resolve("blood/probe.blood").appendText("// changed\n")
@@ -314,6 +322,67 @@ class MarrowPluginTest {
         assertContains(assertLocked("Blood would use the standard library in $std"), "Reusing configuration cache.")
     }
 
+    @Test fun ignoresCompilerSettingsFromTheEnvironment() {
+        val library = root.resolve("build/marrow/blood/macos-arm64-cdylib/libprobe_blood.dylib")
+        buildBlood()
+        val expected = library.readBytes()
+        val settings = listOf(
+            "BLOOD_CPU" to "native", "BLOOD_CPU" to "no-such-cpu", "BLOOD_LTO" to "full", "BLOOD_CC" to "/missing", "BLOOD_DB" to "/dev/null/none",
+        )
+        for (setting in settings) {
+            environment = mapOf(setting)
+            assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
+            root.resolve("blood/probe.blood").appendText("// changed\n")
+            assertEquals(TaskOutcome.SUCCESS, buildBlood())
+            assertContentEquals(expected, library.readBytes(), "$setting")
+        }
+    }
+
+    @Test fun downloadsPackagesOnlyOnline() = withGitDependency { packages ->
+        val run = arrayOf("runFromJar", "--configuration-cache")
+        environment = environment + ("BLOOD_OFFLINE" to "0")
+        assertContains(gradle(*run).build().output, "quotient 12")
+        root.resolve("blood/probe.blood").appendText("// changed\n")
+        assertEquals(TaskOutcome.SUCCESS, gradle(*run, "--offline").build().outcome("buildBloodJvm"))
+
+        // The configuration cache has an entry from an online build now.
+        clear(packages)
+        root.resolve("blood/probe.blood").appendText("// changed\n")
+        for ((variable, options) in listOf("0" to arrayOf("--offline"), "1" to emptyArray(), "true" to emptyArray())) {
+            environment = environment + ("BLOOD_OFFLINE" to variable)
+            assertContains(gradle(*run, *options).buildAndFail().output, "missing or invalid package provenance receipt for remote")
+            assertEquals(emptyList(), packages.list()!!.toList())
+        }
+        environment = environment - "BLOOD_OFFLINE"
+        assertEquals(TaskOutcome.SUCCESS, gradle(*run).build().outcome("buildBloodJvm"))
+        assertEquals(TaskOutcome.UP_TO_DATE, gradle(*run, "--offline").build().outcome("buildBloodJvm"))
+    }
+
+    @Test fun invalidPackageCacheRunsBloodAgain() {
+        buildBlood()
+        environment = mapOf("BLOOD_PKG_CACHE" to "/dev/null/none")
+        val output = gradle("buildBloodJvm", "--configuration-cache").buildAndFail().output
+        assertContains(output, "/dev/null/none")
+        assertContains(output, "Reusing configuration cache.")
+    }
+
+    @Test fun downloadsTheKotlinNativeLinkerOnlyOnline() {
+        gradle("downloadKotlinNativeDistribution").build()
+        val properties = File(root.resolve("build/konan.txt").readText()).resolve("konan/konan.properties").readText()
+        // The other files of the distribution are not necessary to find its LLVM. Nothing listens on this port.
+        val home = root.resolve("konan/home")
+        home.resolve("konan").mkdirs()
+        home.resolve("konan/konan.properties")
+            .writeText("$properties\ndependenciesUrl = http://127.0.0.1:1\ndownloadingAttempts = 1\n")
+        environment = mapOf("KONAN_DATA_DIR" to root.resolve("konan/data").path)
+        val build = arrayOf("buildBloodLinuxX64", "-Pkotlin.native.home=$home", "--configuration-cache")
+
+        assertContains(gradle(*build).buildAndFail().output, "java.net.ConnectException")
+        val offline = gradle(*build, "--offline").buildAndFail().output
+        assertContains(offline, "Marrow needs the LLVM of Kotlin/Native for Linux targets")
+        assertFalse("127.0.0.1" in offline)
+    }
+
     @Test fun linksLinuxTestsAndThenHasNothingToDo() {
         val tasks = arrayOf("linkDebugTestLinuxX64", "linkDebugTestLinuxArm64", "--configuration-cache")
         gradle(*tasks).build()
@@ -392,6 +461,43 @@ class MarrowPluginTest {
         writePackage("other", "", "pub fn unused() -> i32 { 0 }")
     }
 
+    /** The bound package adds 5 from a package in a local Git repository. [test] gets the empty cache for such packages. */
+    private fun withGitDependency(test: (packages: File) -> Unit) {
+        val remote = root.resolve("remote").apply { mkdirs() }
+        remote.resolve("package.blood").writeText("Package {\n    name: \"remote\"\n}\n")
+        remote.resolve("remote.blood").writeText("namespace remote\n\npub fn base() -> i32 { 5 }\n")
+        execute(remote, "git", "init", "--quiet")
+        execute(remote, "git", "add", ".")
+        execute(remote, "git", "-c", "user.name=test", "-c", "user.email=test@localhost", "commit", "--quiet", "--message", "test")
+        val commit = execute(remote, "git", "rev-parse", "HEAD").trim()
+        val source = ".Git { url: \"file://$remote\", rev: \"$commit\" }"
+        manifest.edit("Package {\n", "Package {\n    deps: [Dep { name: \"remote\", source: $source }]\n")
+        root.resolve("blood/probe.blood").edit("probe_shadow / probe_rt_last_trap_code", "probe_shadow / probe_rt_last_trap_code + remote.base()")
+
+        // Blood rejects a cache inside a checkout.
+        val packages = createTempDirectory("packages").toFile()
+        try {
+            environment = mapOf("BLOOD_PKG_CACHE" to packages.path)
+            execute(manifest.parentFile, System.getProperty("blood"), "pkg", "lock")
+            clear(packages)
+            test(packages)
+        } finally {
+            packages.deleteRecursively()
+        }
+    }
+
+    private fun clear(directory: File) = directory.listFiles()!!.forEach { assertTrue(it.deleteRecursively()) }
+
+    private fun execute(directory: File, vararg command: String): String {
+        val builder = ProcessBuilder(*command).directory(directory).redirectErrorStream(true)
+        builder.environment().keys.removeAll { it.startsWith("BLOOD_") }
+        builder.environment() += environment + mapOf("BLOOD_TOOLCHAIN" to "local", "GIT_CONFIG_GLOBAL" to "/dev/null")
+        val process = builder.start()
+        val output = process.inputReader().readText()
+        assertEquals(0, process.waitFor(), "${command.joinToString(" ")}\n$output")
+        return output
+    }
+
     private fun writePackage(name: String, fields: String, code: String) {
         val directory = root.resolve("libs/$name").apply { mkdirs() }
         directory.resolve("package.blood").writeText("Package {\n    name: \"$name\"\n    $fields\n}\n")
@@ -440,7 +546,7 @@ class MarrowPluginTest {
         .withProjectDir(root)
         .withTestKitDir(gradleHome)
         .withEnvironment(
-            System.getenv().filterKeys { !it.startsWith("BLOOD_TOOLCHAIN") && it != "BLOOD_STD_STORE" } + dependencyCache + environment,
+            System.getenv().filterKeys { !it.startsWith("BLOOD_") } + dependencyCache + environment,
         )
         .withArguments(listOf(*arguments, "--stacktrace") + listOfNotNull(archive?.let { "-Pmarrow.toolchainArchive=$it" }))
         .forwardOutput()

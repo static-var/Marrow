@@ -39,8 +39,16 @@ internal object Release {
 }
 
 private const val REQUESTED_VERSION = "BLOOD_TOOLCHAIN"
-private const val DISPATCHED = "BLOOD_TOOLCHAIN_ACTIVE"
 private const val STANDARD_LIBRARY = "BLOOD_STD_STORE"
+
+/** The documented settings for caches, package sources and workers. The lock file pins the contents of each package. */
+private val USER_SETTINGS = setOf("BLOOD_CACHE_DIR", "BLOOD_CACHE_MAX_GB", "BLOOD_JOBS", "BLOOD_PKG_CACHE", "BLOOD_PKG_OFFICIAL_REPO")
+
+/** The variables in [environment] that Marrow passes to Blood. */
+internal fun userSettings(environment: Map<String, String>) = environment.filterKeys(USER_SETTINGS::contains)
+
+/** Whether Blood reads this value of `BLOOD_OFFLINE` as true. */
+internal fun isOffline(value: String) = value.trim().lowercase() in setOf("1", "true", "yes", "on")
 
 private val conflictingPin = Regex("toolchain (\\S+) requested|pins Blood (\\S+),")
 
@@ -49,24 +57,32 @@ private const val NOWHERE = "/dev/null/none"
 
 /**
  * Builds the package in [source] with the executable and the standard library in [toolchain].
- * The environment and the files around [source] cannot select others.
+ * The environment and the files around [source] cannot select others. Of the `BLOOD_*` variables, Blood gets only the
+ * [settings] and those that Marrow sets.
  */
 internal class BloodCompiler(
     private val processes: ExecOperations,
     private val toolchain: File,
     private val source: File,
+    private val settings: Map<String, String>,
+    private val offline: Boolean,
 ) {
-    private val blood = toolchain.resolve("blood")
-
     fun run(vararg arguments: Any, configure: ExecSpec.() -> Unit) {
-        processes.exec {
-            workingDir(source)
-            commandLine(blood, *arguments)
+        execute(source, *arguments) {
             environment(REQUESTED_VERSION, "local")
-            environment("BLOOD_TOOLCHAIN_AUTO", "0")
             environment(STANDARD_LIBRARY, toolchain.resolve("std-store"))
             configure()
         }
+    }
+
+    private fun execute(directory: File, vararg arguments: Any, configure: ExecSpec.() -> Unit) = processes.exec {
+        workingDir(directory)
+        commandLine(toolchain.resolve("blood"), *arguments)
+        environment.keys.removeAll { it.startsWith("BLOOD_") }
+        environment(settings)
+        environment("BLOOD_TOOLCHAIN_AUTO", "0")
+        if (offline) environment("BLOOD_OFFLINE", "1")
+        configure()
     }
 
     /**
@@ -158,11 +174,7 @@ internal class BloodCompiler(
      */
     private fun pinError(directory: File): String? {
         val error = ByteArrayOutputStream()
-        val result = processes.exec {
-            workingDir(directory)
-            commandLine(blood, "help")
-            environment.keys.removeAll(setOf(REQUESTED_VERSION, DISPATCHED))
-            environment("BLOOD_TOOLCHAIN_AUTO", "0")
+        val result = execute(directory, "help") {
             environment("HOME", "")
             standardOutput = ByteArrayOutputStream()
             errorOutput = error

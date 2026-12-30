@@ -120,8 +120,8 @@ internal class BloodInstaller(
         if (archive != null) return archive.inputStream()
         if (offline) {
             throw GradleException(
-                "Marrow needs $title, but $installation is missing or modified and Gradle is offline. " +
-                    "Build once without --offline, or download ${distribution.url} and set -P$ARCHIVE_PROPERTY to its path.",
+                "Marrow needs $title, but $installation is missing or modified and the build is offline. " +
+                    "Build once without --offline and BLOOD_OFFLINE, or download ${distribution.url} and set -P$ARCHIVE_PROPERTY to its path.",
             )
         }
         Logging.getLogger(BloodInstaller::class.java).lifecycle("Downloading ${distribution.url}")

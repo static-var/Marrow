@@ -81,7 +81,7 @@ class BloodInstallerTest {
     }
 
     @Test fun reportsAMissingInstallationOffline() {
-        assertContains(assertFailsWith<GradleException> { install(offline = true) }.message!!, "Gradle is offline")
+        assertContains(assertFailsWith<GradleException> { install(offline = true) }.message!!, "the build is offline")
         assertNothingInstalled()
         assertEquals(0, downloads.get())
     }

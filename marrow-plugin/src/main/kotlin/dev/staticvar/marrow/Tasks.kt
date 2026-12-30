@@ -9,11 +9,13 @@ import java.io.File
 import java.nio.file.Files
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
 import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileSystemOperations
 import org.gradle.api.file.RegularFile
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Input
@@ -71,8 +73,13 @@ abstract class BuildBlood : MarrowTask() {
     @get:Internal
     abstract val toolchainArchive: RegularFileProperty
 
+    /** Whether Gradle or Blood is offline. Then this task downloads nothing. */
     @get:Internal
     abstract val offline: Property<Boolean>
+
+    /** See [userSettings]. */
+    @get:Input
+    abstract val bloodSettings: MapProperty<String, String>
 
     /** The `BLOOD_TOOLCHAIN` environment variable. */
     @get:Input
@@ -149,7 +156,7 @@ abstract class BuildBlood : MarrowTask() {
             toolchainArchive.orNull?.asFile,
             offline.get(),
         ).install()
-        val compiler = BloodCompiler(processes, toolchain, source.get().asFile.canonicalFile)
+        val compiler = BloodCompiler(processes, toolchain, source.get().asFile.canonicalFile, bloodSettings.get(), offline.get())
         compiler.checkLock(requestedToolchain.orNull, manifests, localLibraries)
 
         val spec = binding.get()
@@ -189,9 +196,19 @@ abstract class BuildBlood : MarrowTask() {
     }
 
     private fun kotlinNativeLlvm(): String {
-        val host = PlatformManager(konanHome.get()).hostPlatform
-        host.downloadDependencies()
+        val home = konanHome.get()
+        if (offline.get()) checkInstalled(home)
+        val host = PlatformManager(home).hostPlatform
+        if (offline.get()) checkInstalled(host.absoluteLlvmHome) else host.downloadDependencies()
         return "${host.absoluteLlvmHome}/bin"
+    }
+
+    private fun checkInstalled(directory: String) {
+        if (File(directory).isDirectory) return
+        throw GradleException(
+            "Marrow needs the LLVM of Kotlin/Native for Linux targets, but $directory is missing and the build is offline. " +
+                "Build once without --offline and BLOOD_OFFLINE, or set marrow.llvmBin to the bin directory of an LLVM with lld.",
+        )
     }
 }
 
