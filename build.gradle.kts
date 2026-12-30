@@ -1,9 +1,10 @@
 import dev.staticvar.marrow.bindings.BindingSpec
 import dev.staticvar.marrow.bindings.BoundFunction
-import dev.staticvar.marrow.bindings.Parameter.ReadBytes
+import dev.staticvar.marrow.bindings.Parameter.ReadSlice
 import dev.staticvar.marrow.bindings.Parameter.Value
-import dev.staticvar.marrow.bindings.Parameter.WriteBytes
+import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 import dev.staticvar.marrow.bindings.Scalar.INT32
+import dev.staticvar.marrow.bindings.Scalar.UINT8
 
 plugins {
     kotlin("multiplatform") version "2.5.0"
@@ -28,7 +29,7 @@ marrow {
         objectName = "Bindings",
         functions = listOf(
             BoundFunction("marrow_divide", "divide", listOf(Value("a", INT32), Value("b", INT32)), INT32),
-            BoundFunction("marrow_grayscale", "grayscale", listOf(ReadBytes("rgb", offset = true), WriteBytes("gray"))),
+            BoundFunction("marrow_grayscale", "grayscale", listOf(ReadSlice("rgb", UINT8, offset = true), WriteSlice("gray", UINT8))),
         ),
     )
 }

@@ -55,6 +55,8 @@ data class BoundFunction(
         requireIdentifier(symbol, "Symbol")
         requireKotlinName(kotlinName, "Function name")
         parameters.forEach { requireIdentifier(it.name, "Parameter name") }
+        // Kotlin/Native cannot take the address of a BooleanArray element.
+        for ((_, slice) in slices) require(slice.element != Scalar.BOOL) { "Slice '${slice.name}' in '$symbol' cannot have BOOL elements" }
         requireUnique(
             parameters.flatMap { if (it.hasOffset) listOf(it.name, it.offsetName) else listOf(it.name) },
             "Parameter name",
@@ -73,13 +75,21 @@ sealed interface Parameter : Serializable {
     data class Value(override val name: String, val type: Scalar) : Parameter
 
     /**
-     * A `[u8]` that Blood only reads. With [offset], Kotlin also takes an `Int` named `<name>Offset`
-     * and Blood receives the bytes from there to the end of the array.
+     * Kotlin passes the array that has the width of [element]. An unsigned element uses the signed array
+     * for its raw bits, so `[u8]` is a `ByteArray` and `[u32]` is an `IntArray`.
      */
-    data class ReadBytes(override val name: String, val offset: Boolean = false) : Parameter
+    sealed interface Slice : Parameter {
+        val element: Scalar
+    }
 
-    /** A `mut [u8]`. It covers a whole array, which no other slice argument may share. */
-    data class WriteBytes(override val name: String) : Parameter
+    /**
+     * A `[T]` that Blood only reads. With [offset], Kotlin also takes an `Int` named `<name>Offset`
+     * and Blood receives the elements from there to the end of the array.
+     */
+    data class ReadSlice(override val name: String, override val element: Scalar, val offset: Boolean = false) : Slice
+
+    /** A `mut [T]`. It covers a whole array, which no other slice argument may share. */
+    data class WriteSlice(override val name: String, override val element: Scalar) : Slice
 }
 
 /** The Blood scalars that Kotlin has too. Blood also exports `f16`, which Kotlin cannot represent. */
@@ -97,17 +107,32 @@ enum class Scalar(internal val c: String, internal val jni: String, internal val
     BOOL("bool", "jboolean", "Boolean"),
 }
 
-internal val Parameter.hasOffset get() = this is Parameter.ReadBytes && offset
+/** The scalar that Kotlin and JNI arrays store for this element. */
+internal val Scalar.storage
+    get() = when (this) {
+        Scalar.UINT8 -> Scalar.INT8
+        Scalar.UINT16 -> Scalar.INT16
+        Scalar.UINT32 -> Scalar.INT32
+        Scalar.UINT64 -> Scalar.INT64
+        else -> this
+    }
+
+internal val Parameter.hasOffset get() = this is Parameter.ReadSlice && offset
 internal val Parameter.offsetName get() = "${name}Offset"
 internal val Parameter.offsetMessage get() = "$offsetName is outside $name"
 
-/** Indexes of slice pairs that must not overlap because Blood writes to at least one of them. */
+internal val BoundFunction.slices: List<IndexedValue<Parameter.Slice>>
+    get() = parameters.withIndex().mapNotNull { (i, parameter) -> (parameter as? Parameter.Slice)?.let { IndexedValue(i, it) } }
+
+/**
+ * Indexes of slice pairs that must not overlap because Blood writes to at least one of them.
+ * Slices with different storage cannot be the same array, and Kotlin does not compile that comparison.
+ */
 internal val BoundFunction.exclusivePairs: List<Pair<Int, Int>>
-    get() {
-        val slices = parameters.indices.filter { parameters[it] !is Parameter.Value }
-        return slices.flatMap { a -> slices.filter { it > a }.map { a to it } }
-            .filter { (a, b) -> parameters[a] is Parameter.WriteBytes || parameters[b] is Parameter.WriteBytes }
-    }
+    get() = slices.flatMap { a -> slices.filter { it.index > a.index }.map { a to it } }
+        .filter { (a, b) -> a.value is Parameter.WriteSlice || b.value is Parameter.WriteSlice }
+        .filter { (a, b) -> a.value.element.storage == b.value.element.storage }
+        .map { (a, b) -> a.index to b.index }
 
 internal fun BoundFunction.aliasMessage(a: Int, b: Int) =
     "${parameters[a].name} and ${parameters[b].name} must be different arrays"

@@ -1,8 +1,8 @@
 package dev.staticvar.marrow.bindings
 
-import dev.staticvar.marrow.bindings.Parameter.ReadBytes
+import dev.staticvar.marrow.bindings.Parameter.ReadSlice
 import dev.staticvar.marrow.bindings.Parameter.Value
-import dev.staticvar.marrow.bindings.Parameter.WriteBytes
+import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 import dev.staticvar.marrow.bindings.Scalar.BOOL
 import dev.staticvar.marrow.bindings.Scalar.DOUBLE
 import dev.staticvar.marrow.bindings.Scalar.FLOAT
@@ -16,15 +16,15 @@ import dev.staticvar.marrow.bindings.Scalar.UINT64
 import dev.staticvar.marrow.bindings.Scalar.UINT8
 
 val divide = BoundFunction("marrow_divide", "divide", listOf(Value("a", INT32), Value("b", INT32)), INT32)
-val grayscale = BoundFunction("marrow_grayscale", "grayscale", listOf(ReadBytes("rgb", offset = true), WriteBytes("gray")))
+val grayscale = BoundFunction("marrow_grayscale", "grayscale", listOf(ReadSlice("rgb", UINT8, offset = true), WriteSlice("gray", UINT8)))
 val marrow = BindingSpec("marrow", "dev.staticvar.marrow", "Bindings", listOf(divide, grayscale))
 
-val tidy = BoundFunction("words_tidy", "tidy", listOf(ReadBytes("text"), WriteBytes("out")), UINT64)
+val tidy = BoundFunction("words_tidy", "tidy", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64)
 val words = BindingSpec(
     "words", "words_probe", "RawWords",
     listOf(
-        BoundFunction("words_count", "count", listOf(ReadBytes("text")), UINT64),
-        BoundFunction("words_average", "average", listOf(ReadBytes("text")), UINT64),
+        BoundFunction("words_count", "count", listOf(ReadSlice("text", UINT8)), UINT64),
+        BoundFunction("words_average", "average", listOf(ReadSlice("text", UINT8)), UINT64),
         tidy,
     ),
 )
@@ -43,12 +43,12 @@ val probe = BindingSpec(
             listOf(Value("probe_shadow", INT32), Value("probe_rt_last_trap_code", INT32)),
             INT32,
         ),
-        BoundFunction("probe_split", "split", listOf(ReadBytes("object"), WriteBytes("result"), WriteBytes("trap"))),
+        BoundFunction("probe_split", "split", listOf(ReadSlice("object", UINT8), WriteSlice("result", UINT8), WriteSlice("trap", UINT8))),
         BoundFunction(
             "probe_mixed", "mixed",
             listOf(
-                Value("base", UINT64), ReadBytes("left", offset = true), Value("divisor", INT32),
-                WriteBytes("out"), ReadBytes("right", offset = true), Value("last", INT32),
+                Value("base", UINT64), ReadSlice("left", UINT8, offset = true), Value("divisor", INT32),
+                WriteSlice("out", UINT8), ReadSlice("right", UINT8, offset = true), Value("last", INT32),
             ),
             UINT64,
         ),
@@ -64,17 +64,42 @@ val probe = BindingSpec(
         BoundFunction(
             "probe_every_scalar", "everyScalar",
             listOf(
-                Value("negate", BOOL), Value("big", INT64), ReadBytes("text"), Value("wide", UINT32), WriteBytes("out"),
+                Value("negate", BOOL), Value("big", INT64), ReadSlice("text", UINT8), Value("wide", UINT32), WriteSlice("out", UINT8),
                 Value("tiny", INT8), Value("small", UINT8), Value("x", FLOAT), Value("low", INT16),
                 Value("high", UINT16), Value("y", DOUBLE), Value("half", BOOL), Value("delta", INT32),
                 Value("whole", UINT64),
             ),
             DOUBLE,
         ),
+        BoundFunction(
+            "probe_accumulate", "accumulate",
+            listOf(
+                ReadSlice("samples", INT16, offset = true), ReadSlice("weights", DOUBLE), Value("gain", FLOAT),
+                WriteSlice("totals", INT64), WriteSlice("levels", FLOAT),
+            ),
+            UINT64,
+        ),
+        BoundFunction(
+            "probe_select", "select",
+            listOf(ReadSlice("values", INT32), ReadSlice("mask", UINT32), WriteSlice("out", UINT32)),
+        ),
+        halve("probe_halve_i8", "halveByte", INT8),
+        halve("probe_halve_i16", "halveShort", INT16),
+        halve("probe_halve_i32", "halveInt", INT32),
+        halve("probe_halve_i64", "halveLong", INT64),
+        halve("probe_halve_u8", "halveUByte", UINT8),
+        halve("probe_halve_u16", "halveUShort", UINT16),
+        halve("probe_halve_u32", "halveUInt", UINT32),
+        halve("probe_halve_u64", "halveULong", UINT64),
+        halve("probe_halve_f32", "halveFloat", FLOAT),
+        halve("probe_halve_f64", "halveDouble", DOUBLE),
     ),
 )
 
 private fun binary(symbol: String, kotlinName: String, type: Scalar) =
     BoundFunction(symbol, kotlinName, listOf(Value("a", type), Value("b", type)), type)
+
+private fun halve(symbol: String, kotlinName: String, element: Scalar) =
+    BoundFunction(symbol, kotlinName, listOf(ReadSlice("values", element, offset = true), WriteSlice("out", element)))
 
 fun resource(path: String) = object {}.javaClass.getResource("/$path")!!

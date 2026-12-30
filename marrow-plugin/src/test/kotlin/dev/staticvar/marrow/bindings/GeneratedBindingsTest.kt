@@ -40,11 +40,11 @@ class GeneratedBindingsTest {
     }
 
     @Test fun releasesArraysWhenTheJvmCannotOpenOne() {
-        prepare(words, File(resource("words").toURI()))
+        prepare(probe, File(resource("probe").toURI()))
         val harness = root.resolve("allocation_failure").absolutePath
         run(
             clang + listOf(
-                File(resource("allocation_failure.c").toURI()).path, source(words), "$lib/libwords_blood.dylib",
+                File(resource("allocation_failure.c").toURI()).path, source(probe), "$lib/libprobe_blood.dylib",
                 "-Wl,-rpath,$lib", "-o", harness,
             ),
         )
@@ -55,10 +55,17 @@ class GeneratedBindingsTest {
         val directory = root.resolve("other-header")
         val header = resource("headers/marrow.h").readText()
         generateBindings(marrow, header).writeTo(directory)
-        directory.resolve("c/marrow.h").writeText(header.replace("int32_t marrow_divide(int32_t a", "int32_t marrow_divide(int64_t a"))
-        val (exit, output) = execute(clang + listOf("-fsyntax-only", "$directory/c/marrow_jni.c"))
-        assertNotEquals(0, exit)
-        assertContains(output, "conflicting types for 'marrow_divide'")
+        val changes = listOf(
+            Triple("marrow_divide", "int32_t a", "int64_t a"),
+            Triple("marrow_grayscale", "const uint8_t *rgb_ptr", "const int8_t *rgb_ptr"),
+            Triple("marrow_grayscale", "uint8_t *gray_ptr", "const uint8_t *gray_ptr"),
+        )
+        for ((symbol, old, new) in changes) {
+            directory.resolve("c/marrow.h").writeText(header.replace(old, new))
+            val (exit, output) = execute(clang + listOf("-fsyntax-only", "$directory/c/marrow_jni.c"))
+            assertNotEquals(0, exit)
+            assertContains(output, "conflicting types for '$symbol'")
+        }
     }
 
     private fun source(spec: BindingSpec) = root.resolve("generated/${spec.library}/c/${spec.jniLibrary}.c").path

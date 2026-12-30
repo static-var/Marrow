@@ -1,11 +1,16 @@
 package dev.staticvar.marrow.bindings
 
-import dev.staticvar.marrow.bindings.Parameter.ReadBytes
+import dev.staticvar.marrow.bindings.Parameter.ReadSlice
+import dev.staticvar.marrow.bindings.Parameter.Slice
 import dev.staticvar.marrow.bindings.Parameter.Value
-import dev.staticvar.marrow.bindings.Parameter.WriteBytes
+import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 
 internal val BindingSpec.trapCode get() = "${runtimePrefix}_last_trap_code"
 internal val BindingSpec.trapCodeDeclaration get() = "extern int32_t $trapCode(void);"
+
+private val Slice.pointer get() = pointerTo(element)
+private val Slice.storagePointer get() = pointerTo(element.storage)
+private fun Slice.pointerTo(type: Scalar) = if (this is ReadSlice) "const ${type.c} *" else "${type.c} *"
 
 /** The declaration as Blood emits it. */
 internal val BoundFunction.declaration: String
@@ -13,8 +18,7 @@ internal val BoundFunction.declaration: String
         val arguments = parameters.joinToString {
             when (it) {
                 is Value -> "${it.type.c} ${it.name}"
-                is ReadBytes -> "const uint8_t *${it.name}_ptr, size_t ${it.name}_len"
-                is WriteBytes -> "uint8_t *${it.name}_ptr, size_t ${it.name}_len"
+                is Slice -> "${it.pointer}${it.name}_ptr, size_t ${it.name}_len"
             }
         }
         return "extern ${returns?.c ?: "void"} $symbol(${arguments.ifEmpty { "void" }});"
@@ -23,6 +27,7 @@ internal val BoundFunction.declaration: String
 /**
  * Wraps each function so that it returns the trap code, read before anything else can run on the thread.
  * Repeating the declarations makes the C compiler reject a target whose header has different types.
+ * Slices take pointers to what the Kotlin array stores, which may differ from the Blood element in sign.
  * Local names start with an underscore, which a symbol in a spec cannot.
  */
 internal fun bridgeHeader(spec: BindingSpec) = buildString {
@@ -35,15 +40,13 @@ internal fun bridgeHeader(spec: BindingSpec) = buildString {
         val parameters = function.parameters.mapIndexed { i, parameter ->
             when (parameter) {
                 is Value -> "${parameter.type.c} _arg$i"
-                is ReadBytes -> "const int8_t *_arg${i}_ptr, size_t _arg${i}_len"
-                is WriteBytes -> "int8_t *_arg${i}_ptr, size_t _arg${i}_len"
+                is Slice -> "${parameter.storagePointer}_arg${i}_ptr, size_t _arg${i}_len"
             }
         } + listOfNotNull(function.returns?.let { "${it.c} *_result" })
         val arguments = function.parameters.withIndex().joinToString { (i, parameter) ->
             when (parameter) {
                 is Value -> "_arg$i"
-                is ReadBytes -> "(const uint8_t *)_arg${i}_ptr, _arg${i}_len"
-                is WriteBytes -> "(uint8_t *)_arg${i}_ptr, _arg${i}_len"
+                is Slice -> "(${parameter.pointer})_arg${i}_ptr, _arg${i}_len"
             }
         }
         val assignment = if (function.returns == null) "" else "*_result = "
@@ -82,7 +85,7 @@ internal fun jniSource(spec: BindingSpec) = buildString {
 /** C names use the argument index because a parameter may have a name that this function already uses. */
 private fun StringBuilder.appendJniFunction(spec: BindingSpec, function: BoundFunction) {
     val parameters = function.parameters.withIndex().toList()
-    val slices = parameters.filter { it.value !is Value }
+    val slices = function.slices
     val leave = if (function.returns == null) "return;" else "return 0;"
 
     fun reject(condition: String, type: String, message: String) {
@@ -95,7 +98,7 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, function: BoundFu
     val signature = listOf("JNIEnv *env", "jobject self") + parameters.flatMap { (i, parameter) ->
         when (parameter) {
             is Value -> listOf("${parameter.type.jni} arg$i")
-            else -> listOfNotNull("jbyteArray arg$i", "jint arg${i}_offset".takeIf { parameter.hasOffset })
+            is Slice -> listOfNotNull("${parameter.element.storage.jni}Array arg$i", "jint arg${i}_offset".takeIf { parameter.hasOffset })
         }
     }
     val symbol = listOf(spec.kotlinPackage, spec.objectName, function.kotlinName)
@@ -117,28 +120,38 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, function: BoundFu
 
     // Open each array only if the previous one opened, so the last pointer tells whether all of them did.
     for ((position, slice) in slices.withIndex()) {
-        val open = "(*env)->GetByteArrayElements(env, arg${slice.index}, NULL)"
+        val (i, parameter) = slice
+        val storage = parameter.element.storage
+        val open = "(*env)->Get${storage.kotlin}ArrayElements(env, arg$i, NULL)"
         val previous = slices.getOrNull(position - 1)
-        appendLine("    jbyte *arg${slice.index}_bytes = ${if (previous == null) open else "arg${previous.index}_bytes ? $open : NULL"};")
+        appendLine("    ${storage.jni} *arg${i}_elements = ${if (previous == null) open else "arg${previous.index}_elements ? $open : NULL"};")
     }
     // Releasing an array invalidates its pointer, so keep the outcome in a flag.
-    slices.lastOrNull()?.let { appendLine("    int all_open = arg${it.index}_bytes != NULL;") }
+    slices.lastOrNull()?.let { appendLine("    int all_open = arg${it.index}_elements != NULL;") }
+    // The casts matter for jlong, which can be another 64-bit type than int64_t.
     val arguments = parameters.map { (i, parameter) ->
-        when {
-            parameter is Value -> "(${parameter.type.c})arg$i"
-            parameter.hasOffset -> "arg${i}_bytes + arg${i}_offset, (size_t)(arg${i}_size - arg${i}_offset)"
-            else -> "arg${i}_bytes, (size_t)arg${i}_size"
+        when (parameter) {
+            is Value -> "(${parameter.type.c})arg$i"
+            is Slice -> {
+                val elements = "(${parameter.storagePointer})arg${i}_elements"
+                if (parameter.hasOffset) {
+                    "$elements + arg${i}_offset, (size_t)(arg${i}_size - arg${i}_offset)"
+                } else {
+                    "$elements, (size_t)arg${i}_size"
+                }
+            }
         }
     } + listOfNotNull(function.returns?.let { "&result" })
     function.returns?.let { appendLine("    ${it.c} result = 0;") }
     appendLine("    int32_t trap = 0;")
     appendLine("    ${if (slices.isEmpty()) "" else "if (all_open) "}trap = ${spec.bridgePrefix}_${function.kotlinName}(${arguments.joinToString()});")
     for ((i, parameter) in slices.reversed()) {
-        val mode = if (parameter is WriteBytes) "0" else "JNI_ABORT"
-        appendLine("    if (arg${i}_bytes) (*env)->ReleaseByteArrayElements(env, arg$i, arg${i}_bytes, $mode);")
+        val mode = if (parameter is WriteSlice) "0" else "JNI_ABORT"
+        val release = "Release${parameter.element.storage.kotlin}ArrayElements"
+        appendLine("    if (arg${i}_elements) (*env)->$release(env, arg$i, arg${i}_elements, $mode);")
     }
     if (slices.isNotEmpty()) {
-        appendLine("    if (!all_open) throw_new(env, \"java/lang/OutOfMemoryError\", \"Cannot access byte array\");")
+        appendLine("    if (!all_open) throw_new(env, \"java/lang/OutOfMemoryError\", \"Cannot access array elements\");")
     }
     appendLine("    if (trap) throw_new(env, \"java/lang/ArithmeticException\", \"$TRAP_MESSAGE\");")
     function.returns?.let { appendLine("    return (${it.jni})result;") }

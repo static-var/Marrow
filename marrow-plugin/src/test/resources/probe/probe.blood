@@ -70,3 +70,49 @@ pub fn every_scalar(
     for i in 0..out.len() { out[i] = text[i] }
     if negate { 0.0 - total } else { total }
 }
+
+@export("probe_halve_i8")
+pub fn halve_i8(values: [i8], mut out: [i8]) { for i in 0..out.len() { out[i] = values[i] / 2 } }
+
+@export("probe_halve_i16")
+pub fn halve_i16(values: [i16], mut out: [i16]) { for i in 0..out.len() { out[i] = values[i] / 2 } }
+
+@export("probe_halve_i32")
+pub fn halve_i32(values: [i32], mut out: [i32]) { for i in 0..out.len() { out[i] = values[i] / 2 } }
+
+@export("probe_halve_i64")
+pub fn halve_i64(values: [i64], mut out: [i64]) { for i in 0..out.len() { out[i] = values[i] / 2 } }
+
+@export("probe_halve_u8")
+pub fn halve_u8(values: [u8], mut out: [u8]) { for i in 0..out.len() { out[i] = values[i] / 2 } }
+
+@export("probe_halve_u16")
+pub fn halve_u16(values: [u16], mut out: [u16]) { for i in 0..out.len() { out[i] = values[i] / 2 } }
+
+@export("probe_halve_u32")
+pub fn halve_u32(values: [u32], mut out: [u32]) { for i in 0..out.len() { out[i] = values[i] / 2 } }
+
+@export("probe_halve_u64")
+pub fn halve_u64(values: [u64], mut out: [u64]) { for i in 0..out.len() { out[i] = values[i] / 2 } }
+
+@export("probe_halve_f32")
+pub fn halve_f32(values: [f32], mut out: [f32]) { for i in 0..out.len() { out[i] = values[i] / 2.0 } }
+
+@export("probe_halve_f64")
+pub fn halve_f64(values: [f64], mut out: [f64]) { for i in 0..out.len() { out[i] = values[i] / 2.0 } }
+
+/// Slices of four widths. Adds to the totals that the caller supplies and returns the number of samples.
+@export("probe_accumulate")
+pub fn accumulate(samples: [i16], weights: [f64], gain: f32, mut totals: [i64], mut levels: [f32]) -> u64 {
+    for i in 0..samples.len() {
+        totals[i] += samples[i].to_i64()
+        levels[i] = (samples[i].to_f64() * weights[i]).to_f32() * gain
+    }
+    samples.len()
+}
+
+/// Signed and unsigned slices that Kotlin stores in the same type of array.
+@export("probe_select")
+pub fn select(values: [i32], mask: [u32], mut out: [u32]) {
+    for i in 0..out.len() { out[i] = if mask[i] > 2147483647 { mask[i] } else { (values[i] / 2).to_u32() } }
+}

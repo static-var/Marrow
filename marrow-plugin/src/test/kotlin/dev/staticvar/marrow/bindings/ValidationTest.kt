@@ -1,11 +1,13 @@
 package dev.staticvar.marrow.bindings
 
-import dev.staticvar.marrow.bindings.Parameter.ReadBytes
+import dev.staticvar.marrow.bindings.Parameter.ReadSlice
 import dev.staticvar.marrow.bindings.Parameter.Value
-import dev.staticvar.marrow.bindings.Parameter.WriteBytes
+import dev.staticvar.marrow.bindings.Parameter.WriteSlice
+import dev.staticvar.marrow.bindings.Scalar.BOOL
 import dev.staticvar.marrow.bindings.Scalar.INT32
 import dev.staticvar.marrow.bindings.Scalar.UINT32
 import dev.staticvar.marrow.bindings.Scalar.UINT64
+import dev.staticvar.marrow.bindings.Scalar.UINT8
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertFailsWith
@@ -27,8 +29,8 @@ class ValidationTest {
             marrow.copy(functions = listOf(divide.copy(parameters = divide.parameters.reversed()))),
             marrow.copy(functions = listOf(divide.copy(parameters = listOf(Value("a", INT32), Value("b", UINT64))))),
             marrow.copy(functions = listOf(divide.copy(parameters = divide.parameters.dropLast(1)))),
-            marrow.copy(functions = listOf(grayscale.copy(parameters = listOf(WriteBytes("rgb"), WriteBytes("gray"))))),
-            marrow.copy(functions = listOf(grayscale.copy(parameters = listOf(ReadBytes("rgb"), ReadBytes("gray"))))),
+            marrow.copy(functions = listOf(grayscale.copy(parameters = listOf(WriteSlice("rgb", UINT8), WriteSlice("gray", UINT8))))),
+            marrow.copy(functions = listOf(grayscale.copy(parameters = listOf(ReadSlice("rgb", UINT8), ReadSlice("gray", UINT8))))),
             marrow.copy(functions = listOf(divide.copy(symbol = "marrow_div"))),
             marrow.copy(functions = listOf(divide.copy(symbol = "divide"))),
             marrow.copy(library = "other"),
@@ -38,8 +40,31 @@ class ValidationTest {
         }
     }
 
+    @Test fun rejectsSliceElementsThatDiffer() {
+        val header = """
+            extern void probe_halve_i32(const int32_t *values_ptr, size_t values_len, int32_t *out_ptr, size_t out_len);
+            extern int32_t probe_rt_last_trap_code(void);
+        """.trimIndent()
+        fun bind(values: Scalar, out: Scalar) {
+            val halve = BoundFunction("probe_halve_i32", "halve", listOf(ReadSlice("values", values), WriteSlice("out", out)))
+            generateBindings(probe.copy(functions = listOf(halve)), header)
+        }
+        bind(INT32, INT32)
+        for (other in Scalar.entries - INT32 - BOOL) {
+            assertFailsWith<IllegalArgumentException>("$other") { bind(other, INT32) }
+            assertFailsWith<IllegalArgumentException>("$other") { bind(INT32, other) }
+        }
+    }
+
+    @Test fun rejectsBooleanSlices() {
+        for (slice in listOf(ReadSlice("flags", BOOL), WriteSlice("flags", BOOL))) {
+            val error = assertFailsWith<IllegalArgumentException> { BoundFunction("probe_flags", "flags", listOf(slice)) }
+            assertContains(error.message!!, "Slice 'flags' in 'probe_flags' cannot have BOOL elements")
+        }
+    }
+
     @Test fun rejectsCallbacksAndShowsTheRealDeclaration() {
-        val each = BoundFunction("words_each", "each", listOf(ReadBytes("text")))
+        val each = BoundFunction("words_each", "each", listOf(ReadSlice("text", UINT8)))
         val error = assertFailsWith<IllegalArgumentException> {
             generateBindings(words.copy(functions = listOf(tidy, each)), wordsHeader)
         }
@@ -62,7 +87,7 @@ class ValidationTest {
         assertFailsWith<IllegalArgumentException> { marrow.copy(functions = emptyList()) }
         assertFailsWith<IllegalArgumentException> { marrow.copy(functions = listOf(divide, grayscale.copy(kotlinName = "divide"))) }
         assertFailsWith<IllegalArgumentException> {
-            grayscale.copy(parameters = listOf(ReadBytes("rgb", offset = true), Value("rgbOffset", INT32)))
+            grayscale.copy(parameters = listOf(ReadSlice("rgb", UINT8, offset = true), Value("rgbOffset", INT32)))
         }
     }
 }

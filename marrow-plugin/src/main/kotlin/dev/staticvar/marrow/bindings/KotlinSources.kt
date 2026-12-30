@@ -1,5 +1,6 @@
 package dev.staticvar.marrow.bindings
 
+import dev.staticvar.marrow.bindings.Parameter.Slice
 import dev.staticvar.marrow.bindings.Parameter.Value
 
 internal fun commonKotlin(spec: BindingSpec) = buildString {
@@ -83,9 +84,8 @@ private fun StringBuilder.appendNativeFunction(spec: BindingSpec, function: Boun
     for (parameter in function.parameters.filter { it.hasOffset }) {
         appendLine("        require(${parameter.offsetName} in 0..${parameter.kotlinName}.size) { \"${parameter.offsetMessage}\" }")
     }
-    val slices = function.parameters.withIndex().filter { it.value !is Value }
     val scopes = listOfNotNull("memScoped {".takeIf { function.returns != null }) +
-        slices.map { (i, slice) -> "${slice.kotlinName}.usePinned { _arg$i ->" }
+        function.slices.map { (i, slice) -> "${slice.kotlinName}.usePinned { _arg$i ->" }
     val arguments = function.parameters.withIndex().flatMap { (i, parameter) ->
         val name = parameter.kotlinName
         val offset = parameter.offsetName
@@ -114,7 +114,7 @@ private val BoundFunction.kotlinSignature: String
         val arguments = parameters.flatMap {
             when (it) {
                 is Value -> listOf("${it.kotlinName}: ${it.type.kotlin}")
-                else -> listOfNotNull("${it.kotlinName}: ByteArray", "${it.offsetName}: Int".takeIf { _ -> it.hasOffset })
+                is Slice -> listOfNotNull("${it.kotlinName}: ${it.element.storage.kotlin}Array", "${it.offsetName}: Int".takeIf { _ -> it.hasOffset })
             }
         }
         return "fun $kotlinName(${arguments.joinToString()})${returns?.let { ": ${it.kotlin}" }.orEmpty()}"
