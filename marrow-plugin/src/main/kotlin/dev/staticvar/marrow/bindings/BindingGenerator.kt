@@ -49,7 +49,7 @@ fun List<GeneratedFile>.writeTo(directory: File) = forEach {
     file.writeText(it.content)
 }
 
-/** Blood 0.0.26 writes one `extern` declaration per line. Any other layout fails here as a mismatch. */
+/** Blood writes one `extern` declaration per line. Any other layout fails here as a mismatch. */
 internal fun checkDeclarations(spec: BindingSpec, header: String) {
     val declarations = header.lines().filter { it.startsWith("extern ") }
     val expected = spec.functions.map { it.symbol to it.declaration } + (spec.trapCode to spec.trapCodeDeclaration)

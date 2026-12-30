@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Shows what fails after a Blood upgrade.
+
+  scripts/check-compatibility                  compare the two newest releases in marrow-plugin/releases
+  scripts/check-compatibility 0.0.26 0.0.27    compare these two
+  scripts/check-compatibility --stage linux    run only this stage. Repeat the option for more
+
+Every stage runs for both releases, even after a failure. The exit code is 1 if a stage failed.
+Needs an Apple silicon Mac with an iPhone simulator, the Android SDK, and Docker with x86-64 emulation.
+"""
+import argparse
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parent.parent
+OUTPUT = ROOT / "build/compatibility"
+RELEASES = ROOT / "marrow-plugin/releases"
+MODULES = {"": ROOT, ":samples:words": ROOT / "samples/words"}
+# The samples install Blood in a Gradle user home of their own.
+GRADLE_HOME = OUTPUT / "gradle-home"
+INSTALLED = GRADLE_HOME / "caches/marrow/blood"
+PAGE = 16 * 1024
+
+
+class Failed(Exception):
+    pass
+
+
+class Run:
+    """One stage for one release."""
+
+    def __init__(self, version, baseline, logs):
+        self.version = version
+        self.baseline = baseline
+        self.logs = logs
+        self.log = logs / "output.log"
+        self.tests = 0
+        self.failures = []
+        logs.mkdir(parents=True)
+
+    def execute(self, *command, samples=False):
+        environment = {k: v for k, v in os.environ.items() if not k.startswith("BLOOD_")}
+        environment["BUILD_BRIEF_LOG_DIR"] = str(self.logs)
+        if samples:
+            user_home = environment.get("GRADLE_USER_HOME", Path.home() / ".gradle")
+            environment |= {"GRADLE_USER_HOME": str(GRADLE_HOME), "GRADLE_RO_DEP_CACHE": f"{user_home}/caches"}
+        with self.log.open("a") as log:
+            print("$", *command, file=log, flush=True)
+            return subprocess.run(command, cwd=ROOT, env=environment, stdout=log, stderr=log).returncode == 0
+
+    def options(self, version=None):
+        version = version or self.version
+        return [f"-Pmarrow.bloodVersion={version}", f"-Pmarrow.toolchainArchive={ROOT}/build/toolchain/{version}/blood.tgz"]
+
+    def plugin(self, *tasks, version=None, results=None):
+        reports = [ROOT / "marrow-plugin/build/test-results" / results] if results else []
+        clear(reports)
+        passed = self.execute("build-brief", "./gradlew", "-p", "marrow-plugin", *tasks, "--continue", *self.options(version))
+        self.finish(passed, reports)
+
+    def samples(self, *tests, tasks=()):
+        reports = [module / "build/test-results" / test for module in MODULES.values() for test in tests]
+        clear(reports)
+        arguments = [a for test in tests for name in MODULES for a in (f"{name}:{test}", "--rerun")]
+        arguments += [f"{name}:{task}" for name in MODULES for task in tasks]
+        self.with_fresh_blood("build-brief", "./gradlew", *arguments, reports=reports)
+
+    def with_fresh_blood(self, *command, reports=()):
+        """Fails if a sample build ran another release, for example because it ignored the version property."""
+        clear([INSTALLED, *(module / "build/marrow" for module in MODULES.values())])
+        passed = self.execute(*command, "--continue", "--parallel", *self.options(), samples=True)
+        self.finish(passed, reports)
+        installed = {path.name.split("-")[0] for path in INSTALLED.iterdir() if path.is_dir()}
+        if installed != {self.version}:
+            raise Failed(f"The samples used Blood {sorted(installed)}")
+
+    def finish(self, passed, reports):
+        for report in reports:
+            before = self.tests
+            for file in sorted(report.glob("*.xml")):
+                shutil.copy(file, self.logs)
+                for case in ET.parse(file).iter("testcase"):
+                    self.tests += case.find("skipped") is None
+                    if case.find("failure") is not None or case.find("error") is not None:
+                        self.failures.append(f"{case.get('classname')}.{case.get('name')}")
+            if passed and self.tests == before:
+                raise Failed(f"No tests ran in {report.relative_to(ROOT)}")
+        if not passed:
+            text = "".join(path.read_text(errors="replace") for path in self.logs.glob("*.log"))
+            # The last two patterns are for scripts/test-linux and the test runner of Kotlin/Native.
+            patterns = (r"Execution failed for task '(\S+)'", r"^FAILED: (.+)", r"^\[  FAILED  \] (\w\S*\.\S+)$")
+            causes = [cause for pattern in patterns for cause in re.findall(pattern, text, re.M)]
+            raise Failed(", ".join(dict.fromkeys(causes + self.failures)) or "see the log")
+
+
+def clear(paths):
+    for path in paths:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def toolchain(run):
+    if not run.execute("scripts/toolchain", run.version):
+        raise Failed("The archive or its compiler is not the one in marrow-plugin/releases")
+
+
+def plugin(run):
+    run.plugin("test", "--rerun", "validatePlugins", results="test")
+
+
+def jvm(run):
+    run.samples("jvmTest")
+
+
+def macos(run):
+    run.samples("macosArm64Test")
+
+
+def ios(run):
+    run.samples("iosSimulatorArm64Test", tasks=["linkDebugTestIosArm64"])
+
+
+def android(run):
+    run.samples("testAndroidHostTest", tasks=["bundleAndroidMainAar"])
+    for module, name in zip(MODULES.values(), ("marrow", "words")):
+        with ZipFile(module / f"build/outputs/aar/{name}.aar") as aar:
+            libraries = [entry for entry in aar.namelist() if entry.endswith(".so")]
+            expected = {f"jni/arm64-v8a/lib{name}_{part}.so" for part in ("blood", "jni")}
+            if set(libraries) != expected:
+                raise Failed(f"{name}.aar has the libraries {libraries}")
+            for library in libraries:
+                check_elf(library, aar.read(library))
+
+
+def check_elf(name, data):
+    """Android needs ARM64 code whose segments fit 16 KiB pages."""
+    machine, = struct.unpack_from("<H", data, 18)
+    table, = struct.unpack_from("<Q", data, 32)
+    size, count = struct.unpack_from("<HH", data, 54)
+    segments = [struct.unpack_from("<I44xQ", data, table + i * size) for i in range(count)]
+    alignments = [alignment for kind, alignment in segments if kind == 1]
+    if data[:5] != b"\x7fELF\x02" or machine != 183 or not alignments or any(a < PAGE or a & (a - 1) for a in alignments):
+        raise Failed(f"{name} has machine {machine} and segment alignments {alignments}")
+
+
+def linux(run):
+    run.with_fresh_blood("scripts/test-linux")
+    passed = [int(count) for count in re.findall(r"\[  PASSED  \] (\d+) test", run.log.read_text(errors="replace"))]
+    run.tests = sum(passed)
+    if len(passed) != 4 or 0 in passed:
+        raise Failed(f"Expected tests in four Linux runs, but they ran {passed}")
+
+
+def upgrade(run):
+    run.plugin("publishAllPublicationsToBuildRepository", version=run.baseline)
+    run.plugin("upgradeTest", "--rerun", f"-Pmarrow.baseline={run.baseline}", results="upgradeTest")
+
+
+STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    releases = sorted((path.stem for path in RELEASES.glob("*.properties")), key=lambda v: [int(n) for n in v.split(".")])
+    parser.add_argument("baseline", nargs="?", default=releases[-2], choices=releases)
+    parser.add_argument("candidate", nargs="?", default=releases[-1], choices=releases)
+    parser.add_argument("--stage", action="append", choices=[*STAGES, "upgrade"])
+    options = parser.parse_args()
+    baseline, candidate = options.baseline, options.candidate
+    if baseline == candidate:
+        parser.error("Compare two different releases")
+    selected = options.stage or [*STAGES, "upgrade"]
+
+    logs = OUTPUT / time.strftime("%Y%m%d-%H%M%S")
+    results = {}
+
+    def attempt(name, stage, version):
+        run = Run(version, baseline, logs / f"{name}-{version}")
+        start = time.monotonic()
+        error = None
+        try:
+            stage(run)
+        except Exception as e:
+            error = str(e) if isinstance(e, Failed) else repr(e)
+        results[name, version] = error
+        outcome = f"FAILED: {error}\n    {run.logs}" if error else f"passed, {run.tests} tests" if run.tests else "passed"
+        print(f"{version:8} {name:10} {outcome} ({time.monotonic() - start:.0f} s)", flush=True)
+
+    print(f"Blood {baseline} -> {candidate}. Logs: {logs}", flush=True)
+    for version in (baseline, candidate):
+        attempt("toolchain", toolchain, version)
+    # Both releases of a stage run together, so an interrupted check still compares them.
+    for name, stage in STAGES.items():
+        if name in selected:
+            for version in (baseline, candidate):
+                attempt(name, stage, version)
+    if "upgrade" in selected:
+        attempt("upgrade", upgrade, candidate)
+
+    for name in dict.fromkeys(name for name, _ in results):
+        errors = {version: error for (stage, version), error in results.items() if stage == name and error}
+        if errors:
+            print(f"{name} fails with {' and '.join(errors)}: {'; '.join(dict.fromkeys(errors.values()))}")
+    skipped = [name for name in [*STAGES, "upgrade"] if name not in selected]
+    if skipped:
+        print(f"Partial check, without {', '.join(skipped)}")
+    failed = any(results.values())
+    print("FAILED" if failed else "PASSED")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

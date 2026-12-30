@@ -1,14 +1,19 @@
 #!/bin/bash
+# Unpacks the given Blood releases in build/toolchain. Every run verifies the archive and unpacks it again.
 set -eu
 cd "$(dirname "$0")/.."
-property() { sed -n "s/^$1=//p" marrow-plugin/src/main/resources/dev/staticvar/marrow/release.properties; }
-version=$(property bloodVersion)
-target=build/toolchain
-if [[ ! -f "$target/.verified-$version" || ! -x "$target/blood" ]]; then
+verify() { echo "$sha256  $archive" | shasum -a 256 -c -; }
+for version in "$@"; do
+    sha256=$(sed -n "s/^macosArm64Sha256=//p" "marrow-plugin/releases/$version.properties")
+    target=build/toolchain/$version
+    archive=$target/blood.tgz
     mkdir -p "$target"
-    curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-macos-arm64.tar.gz" -o "$target/blood.tgz"
-    echo "$(property macosArm64Sha256)  $target/blood.tgz" | shasum -a 256 -c -
-    tar xzf "$target/blood.tgz" -C "$target"
-    touch "$target/.verified-$version"
-fi
-BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0 "$target/blood" version | grep "^blood ${version//./\\.} "
+    if ! verify 2>/dev/null; then
+        curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-macos-arm64.tar.gz" -o "$archive"
+        verify
+    fi
+    rm -rf "$target/release"
+    mkdir "$target/release"
+    tar xzf "$archive" -C "$target/release"
+    BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0 "$target/release/blood" version | grep "^blood ${version//./\\.} "
+done

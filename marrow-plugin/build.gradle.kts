@@ -5,18 +5,31 @@ plugins {
     `maven-publish`
 }
 
-val release = Properties().apply {
-    file("src/main/resources/dev/staticvar/marrow/release.properties").inputStream().use(::load)
+val marrowVersion = "0.1.0"
+val bloodVersion = providers.gradleProperty("marrow.bloodVersion").get()
+val bloodReleases = fileTree("releases") { include("*.properties") }.associateBy { it.nameWithoutExtension }
+val bloodRelease = requireNotNull(bloodReleases[bloodVersion]) {
+    "marrow.bloodVersion is '$bloodVersion'. The supported releases are ${bloodReleases.keys.sorted()}."
 }
 group = "dev.staticvar"
-version = "${release["bloodVersion"]}-${release["marrowVersion"]}"
+version = "$bloodVersion-$marrowVersion"
+
+val releaseProperties = tasks.register<WriteProperties>("releaseProperties") {
+    destinationFile = layout.buildDirectory.file("release/release.properties")
+    property("bloodVersion", bloodVersion)
+    property("marrowVersion", marrowVersion)
+    properties(Properties().apply { bloodRelease.inputStream().use(::load) }.mapKeys { "${it.key}" })
+}
+tasks.processResources {
+    from(releaseProperties) { into("dev/staticvar/marrow") }
+}
 
 dependencies {
     // The consumer chooses the Kotlin and Android plugin versions.
     compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
     compileOnly("com.android.tools.build:gradle-api:9.5.3")
     testImplementation(kotlin("test-junit5"))
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.junit.platform:junit-platform-launcher")
 }
 
 gradlePlugin {
@@ -32,13 +45,15 @@ publishing.repositories.maven {
     url = uri(pluginRepository)
 }
 
+/** The release that `upgradeTest` starts from and returns to. */
+val baseline = providers.gradleProperty("marrow.baseline").orNull
+
 val bloodToolchain = tasks.register<Exec>("bloodToolchain") {
-    commandLine("../scripts/toolchain")
+    commandLine(listOfNotNull("../scripts/toolchain", bloodVersion, baseline?.takeIf { it in bloodReleases }))
 }
 
-tasks.test {
+tasks.withType<Test>().configureEach {
     dependsOn(bloodToolchain, "publishAllPublicationsToBuildRepository")
-    useJUnitPlatform()
     systemProperty("junit.jupiter.execution.parallel.enabled", true)
     systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
     inputs.dir("../native")
@@ -47,8 +62,8 @@ tasks.test {
     inputs.files(fileTree(pluginRepository) { include("**/$version/*") })
         .withPropertyName("publishedPlugin")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("blood", file("../build/toolchain/blood").absolutePath)
-    systemProperty("blood.archive", file("../build/toolchain/blood.tgz").absolutePath)
+    systemProperty("blood", file("../build/toolchain/$bloodVersion/release/blood").absolutePath)
+    systemProperty("toolchains", file("../build/toolchain").absolutePath)
     systemProperty("marrow.native", file("../native").absolutePath)
     systemProperty("plugin.repository", pluginRepository.get().asFile.absolutePath)
     systemProperty("smoke.dir", layout.buildDirectory.dir("smoke").get().asFile.absolutePath)
@@ -56,4 +71,24 @@ tasks.test {
     systemProperty("gradle.home", gradle.gradleUserHomeDir.absolutePath)
     // The consumer tests install and damage Blood, so they get their own Gradle user home.
     systemProperty("consumer.gradle.home", layout.buildDirectory.dir("gradle-home").get().asFile.absolutePath)
+}
+
+tasks.test {
+    useJUnitPlatform { excludeTags("upgrade") }
+}
+
+// The baseline must be in the repository already. scripts/check-compatibility publishes it.
+tasks.register<Test>("upgradeTest") {
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("upgrade") }
+    inputs.files(fileTree(pluginRepository) { include("**/$baseline-$marrowVersion/*") })
+        .withPropertyName("publishedBaseline")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("baseline", baseline)
+    val selected = baseline
+    val supported = bloodReleases.keys.sorted()
+    doFirst {
+        require(selected in supported) { "Set marrow.baseline to the Blood version before the upgrade, one of $supported." }
+    }
 }

@@ -16,6 +16,7 @@ import kotlin.test.assertFalse
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
+import org.junit.jupiter.api.Tag
 
 private const val OTHER_VERSION = "9.9.9"
 
@@ -37,6 +38,9 @@ class MarrowPluginTest {
     private val linked = root.resolve("linked")
     private val toolchains = gradleHome.resolve("caches/marrow/blood")
     private var environment = emptyMap<String, String>()
+
+    /** The Blood release of the plugin that the consumer applies. */
+    private var bloodVersion = Release.bloodVersion
 
     @BeforeTest fun restoreConsumer() {
         for (path in listOf("build", "src", "blood", "std", "linked")) root.resolve(path).toPath().deleteRecursively()
@@ -116,7 +120,7 @@ class MarrowPluginTest {
         assertEquals(TaskOutcome.UP_TO_DATE, buildBlood())
         root.resolve("blood/probe.blood").appendText("// changed\n")
         assertEquals(TaskOutcome.SUCCESS, buildBlood())
-        assertEquals(-1, Files.mismatch(File(System.getProperty("blood")).toPath(), blood.toPath()))
+        assertEquals(-1, Files.mismatch(official(bloodVersion).resolve("release/blood").toPath(), blood.toPath()))
     }
 
     @Test fun locksTheVersionThatTheEnvironmentRequests() {
@@ -244,6 +248,53 @@ class MarrowPluginTest {
         assertContains(gradle("help").buildAndFail().output, "Marrow does not support the Kotlin target 'mingwX64'")
     }
 
+    @Tag("upgrade")
+    @Test fun upgradesAndRollsBack() {
+        val baseline = System.getProperty("baseline")
+        val candidate = Release.bloodVersion
+        runWith(baseline, pinnedElsewhere = candidate)
+        assertInstalled(baseline)
+        runWith(candidate, pinnedElsewhere = baseline)
+        assertInstalled(baseline, candidate)
+        // Without an archive or a network, this needs the installation from before the upgrade.
+        runWith(baseline, pinnedElsewhere = candidate, "--offline", archive = null)
+        assertInstalled(baseline, candidate)
+    }
+
+    /** Selects the plugin for [version], runs the Kotlin tests and checks which of the two real pins it accepts. */
+    private fun runWith(
+        version: String,
+        pinnedElsewhere: String,
+        vararg options: String,
+        archive: File? = official(version).resolve("blood.tgz"),
+    ) {
+        buildScript.edit("version \"${pluginVersion(bloodVersion)}\"", "version \"${pluginVersion(version)}\"")
+        bloodVersion = version
+        val result = gradle("jvmTest", "--rerun", "macosArm64Test", "--rerun", "runFromJar", *options, archive = archive).build()
+        assertContains(result.output, "quotient 7")
+        for (task in listOf("buildBloodJvm", "buildBloodMacos", "jvmTest", "macosArm64Test")) {
+            assertEquals(TaskOutcome.SUCCESS, result.outcome(task), "$task with Blood $version")
+        }
+
+        // The compiler itself compares the pin with its own version.
+        workspace.writeText("Workspace { members: [\"blood\"], toolchain: \"$version\" }\n")
+        assertEquals(TaskOutcome.SUCCESS, buildBlood())
+        workspace.writeText("Workspace { members: [\"blood\"], toolchain: \"$pinnedElsewhere\" }\n")
+        assertLocked("$workspace pins Blood $pinnedElsewhere")
+        workspace.delete()
+        environment = mapOf("BLOOD_TOOLCHAIN" to pinnedElsewhere)
+        assertLocked("the environment variable BLOOD_TOOLCHAIN is '$pinnedElsewhere'")
+        environment = emptyMap()
+    }
+
+    private fun assertInstalled(vararg versions: String) {
+        val installed = installations().associateBy { it.name.substringBefore("-macos-arm64-") }
+        assertEquals(versions.toSet(), installed.keys)
+        for ((version, directory) in installed) {
+            assertEquals(-1, Files.mismatch(official(version).resolve("release/blood").toPath(), directory.resolve("blood").toPath()))
+        }
+    }
+
     private fun writeStandardLibrary(directory: File) {
         directory.mkdirs()
         directory.resolve("package.blood").writeText("Package {\n    name: \"std\"\n    trust: .Std\n}\n")
@@ -264,13 +315,19 @@ class MarrowPluginTest {
 
     private fun assertLocked(conflict: String): String {
         val output = gradle("buildBloodJvm", "--configuration-cache").buildAndFail().output
-        assertContains(output, "Marrow ${Release.pluginVersion} is locked to Blood ${Release.bloodVersion}, but $conflict. ")
+        assertContains(output, "Marrow ${pluginVersion(bloodVersion)} is locked to Blood $bloodVersion, but $conflict. ")
         return output
     }
 
+    /** Both releases in an upgrade test have the same Marrow version. */
+    private fun pluginVersion(blood: String) = blood + Release.pluginVersion.removePrefix(Release.bloodVersion)
+
+    /** Has the archive of a Blood release in `blood.tgz` and its files in `release`. */
+    private fun official(version: String) = File(System.getProperty("toolchains"), version)
+
     private fun installations() = toolchains.listFiles(File::isDirectory)!!.toList()
 
-    private fun gradle(vararg arguments: String, archive: String? = System.getProperty("blood.archive")) = GradleRunner.create()
+    private fun gradle(vararg arguments: String, archive: File? = official(bloodVersion).resolve("blood.tgz")) = GradleRunner.create()
         .withProjectDir(root)
         .withTestKitDir(gradleHome)
         .withEnvironment(
