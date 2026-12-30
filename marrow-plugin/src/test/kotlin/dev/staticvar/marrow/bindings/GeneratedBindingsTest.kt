@@ -3,6 +3,9 @@
 package dev.staticvar.marrow.bindings
 
 import java.io.File
+import java.lang.invoke.MethodType
+import java.lang.reflect.Modifier
+import java.net.URLClassLoader
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -32,14 +35,23 @@ class GeneratedBindingsTest {
         prepare(words, File(resource("words").toURI()))
         prepare(probe, File(resource("probe").toURI()))
         prepare(names, File(resource("names").toURI()))
+        prepare(hidden, File(resource("hidden").toURI()))
         File(resource("smoke").toURI()).copyRecursively(root, overwrite = true)
 
-        val output = GradleRunner.create()
-            .withProjectDir(root)
-            .withTestKitDir(File(System.getProperty("gradle.home")))
-            .withArguments("jvmTest", "macosArm64Test", "--stacktrace")
-            .forwardOutput()
-            .build().output
+        // JNI does not check the types of a call, so a wrong signature must fail before the first one.
+        gradle("jvmMainClasses")
+        assertEquals(
+            mapOf(
+                "largest" to "()J",
+                "sum" to "(BSIJBSIJFDZ)D",
+                "gather" to "([BI[S[I[J[F[D)V",
+                "expectLength" to "([BJ)V",
+                "echo" to "([B[B)J",
+            ),
+            nativeMethods("hidden.ULong"),
+        )
+
+        val output = gradle("jvmTest", "macosArm64Test")
         assertFalse("WARNING in native method" in output, "-Xcheck:jni reported a problem")
         assertFalse("FATAL ERROR in native method" in output, "-Xcheck:jni reported a problem")
     }
@@ -70,6 +82,22 @@ class GeneratedBindingsTest {
             val (exit, output) = execute(clang + listOf("-fsyntax-only", "$directory/c/marrow_jni.c"))
             assertNotEquals(0, exit)
             assertContains(output, "conflicting types for '$symbol'")
+        }
+    }
+
+    private fun gradle(vararg tasks: String) = GradleRunner.create()
+        .withProjectDir(root)
+        .withTestKitDir(File(System.getProperty("gradle.home")))
+        .withArguments(*tasks, "--stacktrace")
+        .forwardOutput()
+        .build().output
+
+    /** Reads the JVM descriptors without initializing the class, which would load the native libraries. */
+    private fun nativeMethods(className: String): Map<String, String> {
+        val classes = root.resolve("build/classes/kotlin/jvm/main").toURI().toURL()
+        return URLClassLoader(arrayOf(classes), javaClass.classLoader).use { loader ->
+            Class.forName(className, false, loader).declaredMethods.filter { Modifier.isNative(it.modifiers) }
+                .associate { it.name to MethodType.methodType(it.returnType, it.parameterTypes).toMethodDescriptorString() }
         }
     }
 

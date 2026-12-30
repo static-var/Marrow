@@ -5,7 +5,7 @@ import dev.staticvar.marrow.bindings.Parameter.Value
 
 internal fun commonKotlin(spec: BindingSpec) = buildString {
     appendFileHeader(spec)
-    if (spec.functions.any { it.text != null }) appendTextImports()
+    appendTypeImports(spec.signatureTypes + listOfNotNull("kotlin.String".takeIf { spec.functions.any { it.text != null } }))
     appendLine("internal expect object ${spec.objectName} {")
     spec.functions.forEach { appendLine("    ${it.kotlinSignature}") }
     appendLine("}")
@@ -19,19 +19,17 @@ internal fun commonKotlin(spec: BindingSpec) = buildString {
 }
 
 /**
- * A spec can also use the names `String`, `ByteArray` and `kotlin`, but not a name that starts with an underscore.
- * An alias hides the original name, so the array signatures need `ByteArray` as a separate import.
+ * The binding object, or a consumer's class in its package, hides a default import of the same name. JNI does not
+ * notice the wrong type. A spec name cannot start with an underscore, so the object never hides these aliases.
  */
-private fun StringBuilder.appendTextImports() {
-    appendLine("import kotlin.ByteArray")
-    appendLine("import kotlin.ByteArray as _ByteArray")
-    appendLine("import kotlin.String as _String")
+private fun StringBuilder.appendTypeImports(types: List<String>) {
+    types.distinct().sorted().forEach { appendLine("import $it as _${it.substringAfterLast('.')}") }
     appendLine()
 }
 
 /** An expect object cannot contain code, so the overloads are extensions. */
 private fun StringBuilder.appendTextInput(spec: BindingSpec, function: BoundFunction) {
-    val parameters = function.parameters.joinToString { "${it.kotlinName}: ${if (it is Value) it.type.kotlin else "_String"}" }
+    val parameters = function.parameters.joinToString { "${it.kotlinName}: ${if (it is Value) it.type.alias else "_String"}" }
     val arguments = function.parameters.joinToString { if (it is Value) it.kotlinName else it.encoded }
     appendLine()
     appendLine("internal fun ${spec.objectName}.${function.kotlinName}($parameters)${function.kotlinResult} =")
@@ -53,34 +51,37 @@ private fun StringBuilder.appendTextTransform(spec: BindingSpec, function: Bound
 
 internal fun jniKotlin(spec: BindingSpec) = externalKotlin(
     spec,
+    listOf("java.lang.System"),
     """
-        System.loadLibrary("${spec.bloodLibrary}")
-        System.loadLibrary("${spec.jniLibrary}")
+        _System.loadLibrary("${spec.bloodLibrary}")
+        _System.loadLibrary("${spec.jniLibrary}")
     """,
 )
 
 /** macOS keeps a loaded library mapped, so the extracted files can go as soon as both are loaded. */
 internal fun jvmKotlin(spec: BindingSpec) = externalKotlin(
     spec,
+    listOf("java.lang.System", "java.lang.UnsatisfiedLinkError", "java.nio.file.Files"),
     """
-        if (System.getProperty("os.name") != "Mac OS X" || System.getProperty("os.arch") != "aarch64") {
-            throw UnsatisfiedLinkError("${spec.library} supports the JVM on macOS ARM64 only")
+        if (_System.getProperty("os.name") != "Mac OS X" || _System.getProperty("os.arch") != "aarch64") {
+            throw _UnsatisfiedLinkError("${spec.library} supports the JVM on macOS ARM64 only")
         }
-        val directory = java.nio.file.Files.createTempDirectory("${spec.library}").toFile()
+        val directory = _Files.createTempDirectory("${spec.library}").toFile()
         try {
             val libraries = listOf("${spec.bloodDylib}", "${spec.jniDylib}").map { name ->
-                val resource = javaClass.getResourceAsStream(name) ?: throw UnsatisfiedLinkError("Missing resource ${'$'}name")
+                val resource = javaClass.getResourceAsStream(name) ?: throw _UnsatisfiedLinkError("Missing resource ${'$'}name")
                 directory.resolve(name).also { file -> resource.use { file.outputStream().use(it::copyTo) } }
             }
-            libraries.forEach { System.load(it.path) }
+            libraries.forEach { _System.load(it.path) }
         } finally {
             directory.deleteRecursively()
         }
     """,
 )
 
-private fun externalKotlin(spec: BindingSpec, load: String) = buildString {
+private fun externalKotlin(spec: BindingSpec, loadTypes: List<String>, load: String) = buildString {
     appendFileHeader(spec)
+    appendTypeImports(spec.signatureTypes + loadTypes + "kotlin.jvm.JvmName")
     appendLine("internal actual object ${spec.objectName} {")
     appendLine("    init {")
     appendLine(load.trimIndent().prependIndent("        "))
@@ -88,7 +89,7 @@ private fun externalKotlin(spec: BindingSpec, load: String) = buildString {
     for (function in spec.functions) {
         appendLine()
         // Kotlin mangles JVM names that involve unsigned types. JNI needs the plain name.
-        appendLine("    @JvmName(\"${function.kotlinName}\")")
+        appendLine("    @_JvmName(\"${function.kotlinName}\")")
         appendLine("    actual external ${function.kotlinSignature}")
     }
     appendLine("}")
@@ -99,7 +100,9 @@ internal fun nativeKotlin(spec: BindingSpec) = buildString {
     appendFileHeader(spec)
     spec.functions.forEach { appendLine("import ${spec.cinteropPackage}.${spec.bridgePrefix}_${it.kotlinName}") }
     appendLine("import kotlinx.cinterop.*")
-    appendLine()
+    appendTypeImports(
+        spec.signatureTypes + spec.functions.mapNotNull { it.returns }.map { "kotlinx.cinterop.${it.kotlin}Var" } + "kotlin.ArithmeticException",
+    )
     appendLine("internal actual object ${spec.objectName} {")
     spec.functions.forEachIndexed { index, function ->
         if (index > 0) appendLine()
@@ -140,28 +143,34 @@ private fun StringBuilder.appendNativeFunction(spec: BindingSpec, function: Boun
     fun indent(depth: Int) = "    ".repeat(depth + 2)
     val indent = indent(scopes.size)
     scopes.forEachIndexed { depth, scope -> appendLine("${indent(depth)}$scope") }
-    if (function.returns != null) appendLine("${indent}val _result = alloc<${function.returns.kotlin}Var>()")
+    if (function.returns != null) appendLine("${indent}val _result = alloc<${function.returns.alias}Var>()")
     appendLine("${indent}val _trap = ${spec.bridgePrefix}_${function.kotlinName}(")
     arguments.forEach { appendLine("$indent    $it,") }
     appendLine("$indent)")
-    appendLine("${indent}if (_trap != 0) throw ArithmeticException(\"$TRAP_MESSAGE\")")
+    appendLine("${indent}if (_trap != 0) throw _ArithmeticException(\"$TRAP_MESSAGE\")")
     if (function.returns != null) appendLine("${indent}return _result.value")
     scopes.indices.reversed().forEach { depth -> appendLine("${indent(depth)}}") }
     appendLine("    }")
 }
 
-private val BoundFunction.kotlinSignature: String
-    get() {
-        val arguments = parameters.flatMap {
-            when (it) {
-                is Value -> listOf("${it.kotlinName}: ${it.type.kotlin}")
-                is Slice -> listOfNotNull("${it.kotlinName}: ${it.element.storage.kotlin}Array", "${it.offsetName}: Int".takeIf { _ -> it.hasOffset })
-            }
-        }
-        return "fun $kotlinName(${arguments.joinToString()})$kotlinResult"
+private val BindingSpec.signatureTypes
+    get() = functions.flatMap { function ->
+        function.parameters.flatMap { it.kotlinArguments }.map { (_, type) -> type } + listOfNotNull(function.returns?.kotlin)
+    }.map { "kotlin.$it" }
+
+private val BoundFunction.kotlinSignature
+    get() = "fun $kotlinName(${parameters.flatMap { it.kotlinArguments }.joinToString { (name, type) -> "$name: _$type" }})$kotlinResult"
+
+/** The name and the type of each Kotlin argument. */
+private val Parameter.kotlinArguments
+    get() = when (this) {
+        is Value -> listOf(kotlinName to type.kotlin)
+        is Slice -> listOfNotNull(kotlinName to "${element.storage.kotlin}Array", (offsetName to "Int").takeIf { hasOffset })
     }
 
-private val BoundFunction.kotlinResult get() = returns?.let { ": ${it.kotlin}" }.orEmpty()
+private val BoundFunction.kotlinResult get() = returns?.let { ": ${it.alias}" }.orEmpty()
+
+private val Scalar.alias get() = "_$kotlin"
 
 private val Parameter.encoded get() = "$kotlinName.encodeToByteArray(throwOnInvalidSequence = true)"
 

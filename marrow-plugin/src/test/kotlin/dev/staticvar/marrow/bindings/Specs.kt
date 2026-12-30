@@ -113,6 +113,36 @@ val names = BindingSpec(
     ),
 )
 
+/** The binding object has the name of a type in its own signatures. */
+val hidden = BindingSpec(
+    "hidden", "hidden", "ULong",
+    listOf(
+        BoundFunction("hidden_largest", "largest", emptyList(), UINT64),
+        BoundFunction(
+            "hidden_sum", "sum",
+            listOf(
+                Value("a", INT8), Value("b", INT16), Value("c", INT32), Value("d", INT64),
+                Value("e", UINT8), Value("f", UINT16), Value("g", UINT32), Value("h", UINT64),
+                Value("x", FLOAT), Value("y", DOUBLE), Value("negate", BOOL),
+            ),
+            DOUBLE,
+        ),
+        BoundFunction(
+            "hidden_gather", "gather",
+            listOf(
+                ReadSlice("bytes", UINT8, offset = true), ReadSlice("shorts", INT16), ReadSlice("ints", INT32),
+                ReadSlice("longs", INT64), ReadSlice("floats", FLOAT), WriteSlice("doubles", DOUBLE),
+            ),
+        ),
+        BoundFunction(
+            "hidden_expect_length", "expectLength",
+            listOf(ReadSlice("text", UINT8), Value("length", UINT64)),
+            text = TextOverload.INPUT,
+        ),
+        BoundFunction("hidden_echo", "echo", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64, TextOverload.TRANSFORM),
+    ),
+)
+
 private fun binary(symbol: String, kotlinName: String, type: Scalar) =
     BoundFunction(symbol, kotlinName, listOf(Value("a", type), Value("b", type)), type)
 
