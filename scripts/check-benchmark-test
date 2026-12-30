@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Synthetic checks for check-benchmark. Runs no timing."""
+import subprocess
 import sys
+import tempfile
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from types import ModuleType
+from unittest import mock
 
 sys.dont_write_bytecode = True
 loader = SourceFileLoader("check_benchmark", str(Path(__file__).with_name("check-benchmark")))
@@ -54,6 +57,35 @@ class CheckBenchmarkTest(unittest.TestCase):
         check.check_steady("native", "candidate", runs(csv(), csv(), csv(blood=600)))
         with self.assertRaises(check.Invalid):
             check.check_steady("native", "candidate", runs(csv(), csv(blood=600), csv(blood=600)))
+
+    def test_a_slow_upper_quartile_is_inconclusive_for_every_grayscale_time(self):
+        for row in check.GRAYSCALE:
+            for column in (0, 1):
+                with self.subTest(row=row, column=column):
+                    samples = runs(*[csv()] * 7)
+                    for sample in samples[:2]:
+                        check.check_steady("jvm", "candidate", samples)
+                        times = list(sample[row])
+                        times[column] *= 1.31
+                        sample[row] = tuple(times)
+                    with self.assertRaises(check.Invalid):
+                        check.check_steady("jvm", "candidate", samples)
+
+    def test_jvm_rows_use_separate_processes_and_keep_the_csv(self):
+        def launch(command, **_):
+            row = command[-1]
+            lines = csv().splitlines(keepends=True)
+            if row in check.ROWS:
+                lines = [lines[0], lines[1 + check.ROWS.index(row)]]
+            return subprocess.CompletedProcess(command, 0, "".join(lines))
+
+        for host, processes in (("jvm", len(check.ROWS)), ("native", 1)):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as directory, \
+                    mock.patch.object(check.subprocess, "run", side_effect=launch) as launched:
+                path = Path(directory) / "run.csv"
+                self.assertEqual(check.parse(csv()), check.run(Path(directory), host, path))
+                self.assertEqual(csv(), path.read_text())
+                self.assertEqual(processes, launched.call_count)
 
     def test_only_noisy_native_division_is_inconclusive(self):
         noisy = runs(csv(), csv(divide=131), csv(divide=131))

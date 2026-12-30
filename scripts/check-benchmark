@@ -25,7 +25,11 @@ COMMANDS = {
     "jvm": ["java", "-cp", "runtime:runtime/*", "dev.staticvar.marrow.bench.BenchmarkKt"],
     "native": ["./benchmarks.kexe"],
 }
-ROWS = ["divide", "1", "21", "1365", "21845", "349525", "2073600"]
+HEADER = "pixels,kotlin_ns,blood_ns\n"
+GRAYSCALE = ["1", "21", "1365", "21845", "349525", "2073600"]
+ROWS = ["divide", *GRAYSCALE]
+# One JVM process per row keeps JIT profiles from one size out of the next.
+PROCESS_ARGS = {"jvm": [[row] for row in ROWS], "native": [[]]}
 FULL_HD = "2073600"
 MIN_SPEEDUP = 1.5
 # 21845 is not compared: JIT variation alone moved it by 7%.
@@ -36,7 +40,8 @@ COMPARED = {"jvm": SIZES, "native": ["divide", *SIZES]}
 # Three pairs differed by up to 12%, so a comparison needs at least seven.
 TOLERANCE = 0.10
 MIN_PAIRS = 7
-# On a usable machine a median stayed within 21% of the fastest run.
+# On a usable machine a median stayed within 21% of the fastest run. The same limit
+# applies from the median to the 75th percentile.
 MAX_SPREAD = 1.3
 
 
@@ -47,7 +52,7 @@ class Invalid(Exception):
 def parse(text):
     """Return {row: (kotlin_ns, blood_ns)} or raise Invalid."""
     lines = text.splitlines()
-    if not lines or lines[0] != "pixels,kotlin_ns,blood_ns":
+    if not lines or lines[0] != HEADER.strip():
         raise Invalid("missing CSV header")
     fields = [line.split(",") for line in lines[1:]]
     if [f[0] for f in fields] != ROWS:
@@ -65,18 +70,35 @@ def label(row):
     return "divide Blood" if row == "divide" else f"{row} px Blood"
 
 
+def upper_quartile(times):
+    """Nearest-rank 75th percentile, but never the slowest run."""
+    return sorted(times)[min(math.ceil(0.75 * len(times)), len(times) - 1) - 1]
+
+
 def check_steady(host, side, runs):
-    series = {label(row): [r[row][1] for r in runs] for row in COMPARED[host]}
-    series["1080p Kotlin"] = [r[FULL_HD][0] for r in runs]
+    series = {label(row): [r[row][1] for r in runs] for row in [*COMPARED[host], *GRAYSCALE]}
+    series.update({f"{row} px Kotlin": [r[row][0] for r in runs] for row in GRAYSCALE})
     for name, times in series.items():
-        spread = median(times) / min(times)
-        if spread > MAX_SPREAD:
-            raise Invalid(f"{host} {side} is inconclusive: {name} median is {spread:.2f}x its "
-                          f"fastest run (maximum {MAX_SPREAD}x). Rerun on a quieter machine")
+        middle = median(times)
+        for spread, problem in ((middle / min(times), "median is {:.2f}x its fastest run"),
+                                (upper_quartile(times) / middle,
+                                 "75th percentile is {:.2f}x its median")):
+            if spread > MAX_SPREAD:
+                raise Invalid(f"{host} {side} is inconclusive: {name} {problem.format(spread)} "
+                              f"(maximum {MAX_SPREAD}x). Rerun on a quieter machine")
 
 
-def speedup(runs):
-    return median(r[FULL_HD][0] for r in runs) / median(r[FULL_HD][1] for r in runs)
+def speedup(runs, row):
+    return median(r[row][0] for r in runs) / median(r[row][1] for r in runs)
+
+
+def report(host, side, runs):
+    """Print the median, range and Kotlin/Blood ratio of each grayscale size."""
+    for row in GRAYSCALE:
+        kotlin, blood = (f"{median(times):.1f} ns ({min(times):.1f}-{max(times):.1f})"
+                         for times in zip(*(r[row] for r in runs)))
+        print(f"{host:6} {side:9} {row:>7} px  Kotlin {kotlin}  Blood {blood}  "
+              f"ratio {speedup(runs, row):.2f}x")
 
 
 def paired_ratio(runs, baseline, row):
@@ -86,7 +108,7 @@ def paired_ratio(runs, baseline, row):
 
 def evaluate(host, runs, baseline):
     """Print each check and return whether all passed."""
-    ratio = speedup(runs)
+    ratio = speedup(runs, FULL_HD)
     results = [(ratio >= MIN_SPEEDUP, f"1080p speedup {ratio:.2f}x Kotlin (minimum {MIN_SPEEDUP}x)")]
     for row in COMPARED[host] if baseline else []:
         slowdown = paired_ratio(runs, baseline, row)
@@ -102,7 +124,8 @@ def snapshot(target):
     """Build, then copy the binaries and their workload source to a new directory."""
     if target.exists():
         raise Invalid(f"{target} already exists")
-    subprocess.run(["build-brief", "./gradlew", ":benchmarks:prepareJvmBenchmark",
+    wrapper = ["build-brief"] if shutil.which("build-brief") else []
+    subprocess.run([*wrapper, "./gradlew", ":benchmarks:prepareJvmBenchmark",
                     ":benchmarks:linkReleaseExecutableMacosArm64"], cwd=ROOT, check=True)
     shutil.copytree(BENCH / "build/runtime", target / "runtime")
     shutil.copy2(BENCH / "build/bin/macosArm64/releaseExecutable/benchmarks.kexe", target)
@@ -119,8 +142,10 @@ def check_baseline(path):
 
 def run(directory, host, csv):
     try:
-        output = subprocess.run(COMMANDS[host], cwd=directory, check=True, timeout=60,
-                                stdout=subprocess.PIPE, universal_newlines=True).stdout
+        outputs = [subprocess.run([*COMMANDS[host], *args], cwd=directory, check=True, timeout=60,
+                                  stdout=subprocess.PIPE, universal_newlines=True).stdout
+                   for args in PROCESS_ARGS[host]]
+        output = outputs[0] + "".join(o.replace(HEADER, "", 1) for o in outputs[1:])
         csv.write_text(output)
         return parse(output)
     except (Invalid, OSError, subprocess.SubprocessError) as error:
@@ -145,7 +170,7 @@ def main():
     mode.add_argument("--save", type=Path, metavar="DIR")
     mode.add_argument("--baseline", type=Path, metavar="DIR")
     parser.add_argument("--runs", type=int, default=MIN_PAIRS,
-                        help="fresh processes per version and host (default %(default)s)")
+                        help="fresh runs per version and host (default %(default)s)")
     args = parser.parse_args()
     minimum = MIN_PAIRS if args.baseline else 3
     if args.runs < minimum:
@@ -161,6 +186,8 @@ def main():
     snapshot(results / "candidate")
     runs = measure(results / "candidate", baseline, args.runs, results)
     print(f"Medians of {args.runs} fresh runs. Raw results: {results}")
+    for (host, side), side_runs in runs.items():
+        report(host, side, side_runs)
     for (host, side), side_runs in runs.items():
         check_steady(host, side, side_runs)
     passed = [evaluate(h, runs[h, "candidate"], runs.get((h, "baseline"))) for h in COMMANDS]
