@@ -664,7 +664,8 @@ class MarrowPluginTest {
         .withEnvironment(
             System.getenv().filterKeys { !it.startsWith("BLOOD_") } + dependencyCache + environment,
         )
-        .withArguments(listOf(*arguments, "--stacktrace") + listOfNotNull(archive?.let { "-Pmarrow.toolchainArchive=$it" }))
+        // The tests change files just before a build, and macOS can report a change to the daemon after that build starts.
+        .withArguments(listOf(*arguments, "--stacktrace", "--no-watch-fs") + listOfNotNull(archive?.let { "-Pmarrow.toolchainArchive=$it" }))
         .forwardOutput()
 
     private fun BuildResult.outcome(name: String) = task(":$name")?.outcome
