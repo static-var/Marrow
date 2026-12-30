@@ -116,9 +116,26 @@ class ExportDiscoveryTest {
         }
         for (symbol in listOf("demo_gone", "a", "demo_rt_last_trap_code")) {
             assertContains(failure { demo.copy(settings = mapOf(symbol to ExportSettings())).resolve(header) }, "$symbol: ")
-            assertContains(failure { demo.copy(excluded = setOf(symbol)).resolve(header) }, "$symbol: ")
         }
         failure { demo.copy(settings = mapOf("demo_a" to ExportSettings()), excluded = setOf("demo_a")) }
+    }
+
+    @Test fun acceptsAnotherTargetOnlyWithTheSameExports() {
+        val add = "extern int32_t demo_add(int32_t a, int32_t b);"
+        val stop = "extern void demo_stop(void);"
+        val callback = "extern void demo_visit(blood_cfn_t visit);"
+        val shared = header(add, stop)
+        demo.checkSameExports(shared, header(stop, add))
+        for ((symbol, other) in listOf(
+            "demo_stop" to header(add),
+            "demo_extra" to header(add, stop, "extern void demo_extra(void);"),
+            "demo_add" to header("extern int32_t demo_add(int32_t a, uint32_t b);", stop),
+            "demo_add" to header("extern int32_t demo_add(int32_t b, int32_t a);", stop),
+            "demo_visit" to header(add, stop, callback),
+        )) {
+            assertContains(failure(other) { demo.checkSameExports(shared, other) }, "  $symbol")
+            demo.copy(excluded = setOf(symbol)).checkSameExports(shared, other)
+        }
     }
 
     @Test fun rejectsAPackageWithoutFunctions() {

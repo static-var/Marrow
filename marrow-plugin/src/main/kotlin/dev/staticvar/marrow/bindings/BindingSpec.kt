@@ -1,16 +1,8 @@
 package dev.staticvar.marrow.bindings
 
-import java.io.Serializable
-
-/**
- * The names of everything that Marrow builds and generates for one Blood package.
- *
- * Every native name derives from [library], so two libraries can live in one application.
- */
-interface BindingNames : Serializable {
+/** The names of everything native that Marrow builds. They all derive from [library], so two libraries can live in one application. */
+internal interface LibraryNames {
     val library: String
-    val kotlinPackage: String
-    val objectName: String
 
     /** Pass to `blood build --rt-prefix`. */
     val runtimePrefix get() = "${library}_rt"
@@ -26,27 +18,44 @@ interface BindingNames : Serializable {
 
     /** `System.loadLibrary` name of the compiled JNI adapter. */
     val jniLibrary get() = "${library}_jni"
+
+    val bloodDylib get() = "lib$bloodLibrary.dylib"
+    val jniDylib get() = "lib$jniLibrary.dylib"
 }
 
-internal fun BindingNames.requireValidNames() {
+/** All that is known about a Blood package before the compiler writes its header. */
+internal data class BloodLibrary(override val library: String) : LibraryNames {
+    init {
+        requireValidLibrary()
+    }
+}
+
+/** The names of the native code and of the Kotlin object that calls it. */
+internal interface BindingNames : LibraryNames {
+    val kotlinPackage: String
+    val objectName: String
+}
+
+private fun LibraryNames.requireValidLibrary() =
     require(library.matches(Regex("[a-z][a-z0-9_]*"))) {
         "Library name '$library' must start with a lowercase letter and use lowercase letters, digits and underscores"
     }
+
+internal fun BindingNames.requireValidNames() {
+    requireValidLibrary()
     kotlinPackage.split('.').forEach { requireKotlinName(it, "Package segment") }
     requireKotlinName(objectName, "Object name")
 }
 
 /** The exported Blood functions to bind, and the names of everything generated for them. */
-data class BindingSpec(
+internal data class BindingSpec(
     override val library: String,
     override val kotlinPackage: String,
     override val objectName: String,
     val functions: List<BoundFunction>,
 ) : BindingNames {
-    internal val bloodDylib get() = "lib$bloodLibrary.dylib"
-    internal val jniDylib get() = "lib$jniLibrary.dylib"
-    internal val bridgePrefix get() = "${library}_bridge"
-    internal val cinteropPackage get() = "$kotlinPackage.c"
+    val bridgePrefix get() = "${library}_bridge"
+    val cinteropPackage get() = "$kotlinPackage.c"
 
     init {
         requireValidNames()
@@ -62,13 +71,13 @@ data class BindingSpec(
  *
  * [text] adds a `String` overload in common Kotlin. The call that takes arrays stays the same.
  */
-data class BoundFunction(
+internal data class BoundFunction(
     val symbol: String,
     val kotlinName: String,
     val parameters: List<Parameter>,
     val returns: Scalar? = null,
     val text: TextOverload? = null,
-) : Serializable {
+) {
     init {
         requireIdentifier(symbol, "Symbol")
         requireKotlinName(kotlinName, "kotlinName")
@@ -105,7 +114,7 @@ data class BoundFunction(
  *
  * The overload throws `CharacterCodingException` for a `String` or a result that is not valid Unicode.
  */
-enum class TextOverload {
+internal enum class TextOverload {
     /** The only slice is a `String`. The scalar parameters and the result do not change. */
     INPUT,
 
@@ -117,7 +126,7 @@ enum class TextOverload {
     TRANSFORM,
 }
 
-sealed interface Parameter : Serializable {
+internal sealed interface Parameter {
     /**
      * The name in the emitted header. A slice named `text` appears there as `text_ptr, text_len`.
      * Blood renames C keywords, so `register` in Blood source is `register_` here.
@@ -145,7 +154,7 @@ sealed interface Parameter : Serializable {
 }
 
 /** The Blood scalars that Kotlin has too. Blood also exports `f16`, which Kotlin cannot represent. */
-enum class Scalar(internal val c: String, internal val jni: String, internal val kotlin: String) {
+internal enum class Scalar(val c: String, val jni: String, val kotlin: String) {
     INT8("int8_t", "jbyte", "Byte"),
     INT16("int16_t", "jshort", "Short"),
     INT32("int32_t", "jint", "Int"),

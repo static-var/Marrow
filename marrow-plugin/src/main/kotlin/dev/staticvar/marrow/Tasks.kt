@@ -1,9 +1,12 @@
 package dev.staticvar.marrow
 
-import dev.staticvar.marrow.bindings.BindingSpec
+import dev.staticvar.marrow.bindings.BindingRequest
+import dev.staticvar.marrow.bindings.BloodLibrary
+import dev.staticvar.marrow.bindings.ExportSettings
 import dev.staticvar.marrow.bindings.GeneratedDirectories
-import dev.staticvar.marrow.bindings.checkDeclarations
+import dev.staticvar.marrow.bindings.checkSameExports
 import dev.staticvar.marrow.bindings.generateBindings
+import dev.staticvar.marrow.bindings.resolve
 import dev.staticvar.marrow.bindings.writeTo
 import java.io.File
 import java.nio.file.Files
@@ -20,6 +23,7 @@ import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ProviderFactory
+import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
@@ -38,8 +42,9 @@ import org.jetbrains.kotlin.konan.target.PlatformManager
 
 @DisableCachingByDefault(because = "Abstract superclass")
 abstract class MarrowTask : DefaultTask() {
+    /** See [MarrowExtension.library]. */
     @get:Input
-    abstract val binding: Property<BindingSpec>
+    abstract val library: Property<String>
 
     @get:Inject
     internal abstract val files: FileSystemOperations
@@ -47,14 +52,14 @@ abstract class MarrowTask : DefaultTask() {
     @get:Inject
     internal abstract val processes: ExecOperations
 
-    /** Removes files from an earlier [binding]. */
+    /** Removes files from an earlier run, which can have other names. */
     internal fun empty(directory: File) {
         files.delete { delete(directory) }
         directory.mkdirs()
     }
 }
 
-/** Builds the Blood library for one target and checks the header it emits. */
+/** Builds the Blood library and its header for one target. */
 @DisableCachingByDefault(because = "Blood has its own cache")
 abstract class BuildBlood : MarrowTask() {
     @get:Input
@@ -139,7 +144,7 @@ abstract class BuildBlood : MarrowTask() {
     abstract val localDependencies: RegularFileProperty
 
     @get:Internal
-    val header: Provider<RegularFile> get() = outputDirectory.file(binding.map { it.bloodHeader })
+    val header: Provider<RegularFile> get() = outputDirectory.file(library.map { BloodLibrary(it).bloodHeader })
 
     init {
         outputs.upToDateWhen { (it as BuildBlood).hasCurrentDependencies() }
@@ -162,26 +167,24 @@ abstract class BuildBlood : MarrowTask() {
         val compiler = BloodCompiler(processes, toolchain, source.get().asFile.canonicalFile, bloodSettings.get(), offline.get())
         compiler.checkLock(requestedToolchain.orNull, manifests, localLibraries)
 
-        val spec = binding.get()
+        val names = BloodLibrary(library.get())
         val output = outputDirectory.get().asFile
         // Before the build, so that a change during the build counts as a change after it.
-        localDependencies.get().asFile.writeText(snapshot(compiler.localDependencies(spec.library), output.canonicalFile))
+        localDependencies.get().asFile.writeText(snapshot(compiler.localDependencies(names.library), output.canonicalFile))
         empty(output)
-        val header = output.resolve(spec.bloodHeader)
-        val library = output.resolve(target.get().bloodFile(spec))
+        val file = output.resolve(target.get().bloodFile(names))
         val linux = if (target.get().isLinux) linuxEnvironment() else emptyMap()
         compiler.run(
-            "build", spec.library, "--release", "--target", target.get().triple, "--emit", target.get().emit,
-            "--rt-prefix", spec.runtimePrefix, "--emit-header", header, "-o", library,
+            "build", names.library, "--release", "--target", target.get().triple, "--emit", target.get().emit,
+            "--rt-prefix", names.runtimePrefix, "--emit-header", output.resolve(names.bloodHeader), "-o", file,
         ) {
             if (target.get().isMacos) environment("MACOSX_DEPLOYMENT_TARGET", MACOS_VERSION)
             ndk.orNull?.let { environment("ANDROID_NDK_HOME", it) }
             environment(linux)
         }
-        checkDeclarations(spec, header.readText())
         if (target.get() == NativeTarget.JVM) {
-            processes.exec { commandLine("install_name_tool", "-id", "@rpath/${library.name}", library) }
-            processes.exec { commandLine("codesign", "--force", "--sign", "-", library) }
+            processes.exec { commandLine("install_name_tool", "-id", "@rpath/${file.name}", file) }
+            processes.exec { commandLine("codesign", "--force", "--sign", "-", file) }
         }
     }
 
@@ -216,17 +219,56 @@ abstract class BuildBlood : MarrowTask() {
     }
 }
 
+/** Reads the exports of the Blood package from [header]. */
+@DisableCachingByDefault(because = "Abstract superclass")
+abstract class BindingTask : MarrowTask() {
+    /** See [MarrowExtension.kotlinPackage]. */
+    @get:Input
+    abstract val kotlinPackage: Property<String>
+
+    /** See [MarrowExtension.objectName]. */
+    @get:Input
+    abstract val objectName: Property<String>
+
+    /** See [MarrowExtension.function]. */
+    @get:Input
+    internal abstract val settings: MapProperty<String, ExportSettings>
+
+    /** See [MarrowExtension.exclude]. */
+    @get:Input
+    abstract val excluded: SetProperty<String>
+
+    /** The header of the target that supplies the shared bindings. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val header: RegularFileProperty
+
+    internal fun request() = BindingRequest(library.get(), kotlinPackage.get(), objectName.get(), settings.get(), excluded.get())
+}
+
+/** Fails if a target does not export what the shared bindings call. The tasks that use the Blood library of the target need this one. */
+@DisableCachingByDefault(because = "Not worth caching")
+abstract class CheckBindings : BindingTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val targetHeader: RegularFileProperty
+
+    init {
+        // Without this, Gradle runs a task without outputs each time.
+        outputs.upToDateWhen { true }
+    }
+
+    @TaskAction
+    fun check() = request().checkSameExports(header.get().asFile.readText(), targetHeader.get().asFile.readText())
+}
+
 /**
  * Generates the Kotlin and C sources that all targets share.
  *
  * Each directory is a separate output because the Android plugin reads `baselineProfiles` next to a source directory.
  */
 @DisableCachingByDefault(because = "Not worth caching")
-abstract class GenerateBindings : MarrowTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val header: RegularFileProperty
-
+abstract class GenerateBindings : BindingTask() {
     /** The parent of the [GeneratedDirectories]. */
     @get:Internal
     abstract val outputDirectory: DirectoryProperty
@@ -258,13 +300,18 @@ abstract class GenerateBindings : MarrowTask() {
     fun generate() {
         val output = outputDirectory.get().asFile
         empty(output)
-        generateBindings(binding.get(), header.get().asFile.readText()).writeTo(output)
+        val header = header.get().asFile.readText()
+        generateBindings(request().resolve(header), header).writeTo(output)
     }
 }
 
 /** Links the JNI adapter and puts it next to the Blood library, in the layout that the JVM or Android packages. */
 @DisableCachingByDefault(because = "Not worth caching")
 abstract class LinkJni : MarrowTask() {
+    /** See [MarrowExtension.kotlinPackage]. */
+    @get:Input
+    abstract val kotlinPackage: Property<String>
+
     @get:Input
     abstract val target: Property<NativeTarget>
 
@@ -305,29 +352,29 @@ abstract class LinkJni : MarrowTask() {
 
     /** The directory inside [outputDirectory] that holds the two libraries. */
     @get:Internal
-    val libraries: Provider<Directory> get() = outputDirectory.dir(binding.map(::layout))
+    val libraries: Provider<Directory> get() = outputDirectory.dir(kotlinPackage.map(::layout))
 
-    private fun layout(spec: BindingSpec) =
-        if (target.get() == NativeTarget.ANDROID) "arm64-v8a" else spec.kotlinPackage.replace('.', '/')
+    private fun layout(kotlinPackage: String) =
+        if (target.get() == NativeTarget.ANDROID) "arm64-v8a" else kotlinPackage.replace('.', '/')
 
     @TaskAction
     fun link() {
-        val spec = binding.get()
+        val names = BloodLibrary(library.get())
         empty(outputDirectory.get().asFile)
         val libraries = libraries.get().asFile
-        val bloodLibrary = libraries.resolve(target.get().bloodFile(spec))
+        val bloodLibrary = libraries.resolve(target.get().bloodFile(names))
         blood.get().asFile.resolve(bloodLibrary.name).copyTo(bloodLibrary)
 
         val adapter: String
         val compiler: List<String>
         if (target.get() == NativeTarget.ANDROID) {
-            adapter = "lib${spec.jniLibrary}.so"
+            adapter = "lib${names.jniLibrary}.so"
             compiler = listOf(
                 "${ndk.get()}/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android$ANDROID_API-clang",
                 "-shared", "-fPIC", "-Wl,-z,defs,-z,max-page-size=16384,-soname,$adapter",
             )
         } else {
-            adapter = spec.jniDylib
+            adapter = names.jniDylib
             val headers = jdkHeaders.get()
             compiler = listOf(
                 "clang", "-dynamiclib", "-mmacosx-version-min=$MACOS_VERSION",
@@ -336,7 +383,7 @@ abstract class LinkJni : MarrowTask() {
             )
         }
         val include = listOf("-I${sources.get()}", "-I${blood.get()}")
-        val source = sources.get().file("${spec.jniLibrary}.c").asFile
+        val source = sources.get().file("${names.jniLibrary}.c").asFile
         processes.exec { commandLine(compiler + include + listOf("-O3", source, bloodLibrary, "-o", libraries.resolve(adapter))) }
     }
 }

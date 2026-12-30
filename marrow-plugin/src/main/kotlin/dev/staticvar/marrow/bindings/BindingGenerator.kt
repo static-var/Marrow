@@ -3,9 +3,9 @@ package dev.staticvar.marrow.bindings
 import java.io.File
 
 /** [path] starts with one of the [GeneratedDirectories]. */
-data class GeneratedFile(val path: String, val content: String)
+internal data class GeneratedFile(val path: String, val content: String)
 
-object GeneratedDirectories {
+internal object GeneratedDirectories {
     /** Kotlin for the common source set. */
     const val COMMON = "common"
 
@@ -28,7 +28,7 @@ object GeneratedDirectories {
  * [header] is the text that `blood build --emit-header` wrote for the library.
  * Throws [IllegalArgumentException] if it does not declare every selected function exactly as specified.
  */
-fun generateBindings(spec: BindingSpec, header: String): List<GeneratedFile> {
+internal fun generateBindings(spec: BindingSpec, header: String): List<GeneratedFile> {
     checkDeclarations(spec, header)
     val names = bridgeNames(spec, header)
     val kotlinFile = "${spec.kotlinPackage.replace('.', '/')}/${spec.objectName}.kt"
@@ -44,7 +44,7 @@ fun generateBindings(spec: BindingSpec, header: String): List<GeneratedFile> {
 }
 
 /** Writes the files. It does not remove files from an earlier spec. */
-fun List<GeneratedFile>.writeTo(directory: File) = forEach {
+internal fun List<GeneratedFile>.writeTo(directory: File) = forEach {
     val file = directory.resolve(it.path)
     file.parentFile.mkdirs()
     file.writeText(it.content)

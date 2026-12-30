@@ -1,11 +1,3 @@
-import dev.staticvar.marrow.bindings.BindingSpec
-import dev.staticvar.marrow.bindings.BoundFunction
-import dev.staticvar.marrow.bindings.Parameter.ReadSlice
-import dev.staticvar.marrow.bindings.Parameter.Value
-import dev.staticvar.marrow.bindings.Parameter.WriteSlice
-import dev.staticvar.marrow.bindings.Scalar.INT32
-import dev.staticvar.marrow.bindings.Scalar.UINT8
-
 plugins {
     kotlin("multiplatform") version "2.5.0"
     id("com.android.kotlin.multiplatform.library") version "9.5.3"
@@ -15,16 +7,10 @@ plugins {
 group = "dev.staticvar"
 
 marrow {
+    library = "marrow"
+    kotlinPackage = "dev.staticvar.marrow"
     source = layout.projectDirectory.dir("native")
-    binding = BindingSpec(
-        library = "marrow",
-        kotlinPackage = "dev.staticvar.marrow",
-        objectName = "Bindings",
-        functions = listOf(
-            BoundFunction("marrow_divide", "divide", listOf(Value("a", INT32), Value("b", INT32)), INT32),
-            BoundFunction("marrow_grayscale", "grayscale", listOf(ReadSlice("rgb", UINT8, offset = true), WriteSlice("gray", UINT8))),
-        ),
-    )
+    function("marrow_grayscale") { offset("rgb") }
 }
 
 kotlin {

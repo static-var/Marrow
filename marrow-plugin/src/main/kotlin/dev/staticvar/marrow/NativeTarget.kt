@@ -1,6 +1,6 @@
 package dev.staticvar.marrow
 
-import dev.staticvar.marrow.bindings.BindingSpec
+import dev.staticvar.marrow.bindings.LibraryNames
 
 /**
  * What to build for one Kotlin target.
@@ -24,9 +24,9 @@ enum class NativeTarget(internal val triple: String, internal val emit: String) 
 
     internal val taskSuffix = name.split('_').joinToString("") { it.lowercase().replaceFirstChar(Char::uppercase) }
 
-    internal fun bloodFile(spec: BindingSpec) = when (this) {
-        JVM -> spec.bloodDylib
-        ANDROID -> "lib${spec.bloodLibrary}.so"
-        MACOS, IOS_SIMULATOR, IOS, LINUX_X64, LINUX_ARM64 -> spec.staticLibrary
+    internal fun bloodFile(names: LibraryNames) = when (this) {
+        JVM -> names.bloodDylib
+        ANDROID -> "lib${names.bloodLibrary}.so"
+        MACOS, IOS_SIMULATOR, IOS, LINUX_X64, LINUX_ARM64 -> names.staticLibrary
     }
 }

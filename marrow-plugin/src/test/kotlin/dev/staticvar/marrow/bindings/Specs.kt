@@ -15,12 +15,12 @@ import dev.staticvar.marrow.bindings.Scalar.UINT32
 import dev.staticvar.marrow.bindings.Scalar.UINT64
 import dev.staticvar.marrow.bindings.Scalar.UINT8
 
-val divide = BoundFunction("marrow_divide", "divide", listOf(Value("a", INT32), Value("b", INT32)), INT32)
-val grayscale = BoundFunction("marrow_grayscale", "grayscale", listOf(ReadSlice("rgb", UINT8, offset = true), WriteSlice("gray", UINT8)))
-val marrow = BindingSpec("marrow", "dev.staticvar.marrow", "Bindings", listOf(divide, grayscale))
+internal val divide = BoundFunction("marrow_divide", "divide", listOf(Value("a", INT32), Value("b", INT32)), INT32)
+internal val grayscale = BoundFunction("marrow_grayscale", "grayscale", listOf(ReadSlice("rgb", UINT8, offset = true), WriteSlice("gray", UINT8)))
+internal val marrow = BindingSpec("marrow", "dev.staticvar.marrow", "Bindings", listOf(divide, grayscale))
 
-val tidy = BoundFunction("words_tidy", "tidy", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64)
-val words = BindingSpec(
+internal val tidy = BoundFunction("words_tidy", "tidy", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64)
+internal val words = BindingSpec(
     "words", "words_probe", "RawWords",
     listOf(
         BoundFunction("words_count", "count", listOf(ReadSlice("text", UINT8)), UINT64),
@@ -29,7 +29,7 @@ val words = BindingSpec(
     ),
 )
 
-val probe = BindingSpec(
+internal val probe = BindingSpec(
     "probe", "probe", "Probe",
     listOf(
         BoundFunction("probe_largest", "largest", emptyList(), UINT64),
@@ -106,7 +106,7 @@ val probe = BindingSpec(
 )
 
 /** Names that also occur in the generated Kotlin code. */
-val names = BindingSpec(
+internal val names = BindingSpec(
     "names", "names", "String",
     listOf(
         BoundFunction("names_copy", "copy", listOf(ReadSlice("kotlin", UINT8), WriteSlice("out", UINT8)), UINT64, TextOverload.TRANSFORM),
@@ -116,7 +116,7 @@ val names = BindingSpec(
 )
 
 /** The header takes names that the generated C code would use. The Kotlin names differ only in the part that marks a packed call. */
-val taken = BindingSpec(
+internal val taken = BindingSpec(
     "taken", "taken", "Taken",
     listOf(
         BoundFunction("taken_quotient", "divide", listOf(Value("a", INT32), Value("b", INT32)), INT32),
@@ -125,11 +125,11 @@ val taken = BindingSpec(
 )
 
 /** The Blood headers of these libraries have the names of system headers. */
-val stdio = divider("stdio")
-val string = divider("string")
+internal val stdio = divider("stdio")
+internal val string = divider("string")
 
 /** The binding object has the name of a type in its own signatures. */
-val hidden = BindingSpec(
+internal val hidden = BindingSpec(
     "hidden", "hidden", "ULong",
     listOf(
         BoundFunction("hidden_largest", "largest", emptyList(), UINT64),

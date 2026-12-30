@@ -70,9 +70,11 @@ class MarrowPluginTest {
         assertContains(gradle(*tasks).build().output, "quotient 7")
 
         val again = gradle(*tasks).build()
-        for (task in listOf("buildBloodJvm", "buildBloodMacos", "generateMarrowBindings", "linkJniJvm", "jvmTest", "macosArm64Test")) {
-            assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(task), task)
-        }
+        val finished = listOf(
+            "buildBloodJvm", "buildBloodMacos", "generateMarrowBindings", "checkMarrowBindingsJvm", "checkMarrowBindingsMacos",
+            "linkJniJvm", "jvmTest", "macosArm64Test",
+        )
+        for (task in finished) assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(task), task)
     }
 
     @Test fun findsJniHeadersIfTheJdkOfGradleHasNone() {
@@ -242,9 +244,92 @@ class MarrowPluginTest {
         )
     }
 
-    @Test fun reportsADeclarationThatDiffers() {
-        buildScript.edit("                INT32,\n", "                dev.staticvar.marrow.bindings.Scalar.UINT64,\n")
-        assertContains(gradle("generateMarrowBindings").buildAndFail().output, "does not match the binding spec")
+    @Test fun followsTheExportsWithoutAChangeToTheBuildScript() {
+        val blood = root.resolve("blood/probe.blood")
+        val main = root.resolve("src/jvmMain/kotlin/Main.kt")
+        val run = arrayOf("runFromJar", "--configuration-cache")
+        gradle(*run).build()
+        fun runAgain() = gradle(*run).build().output.also { assertContains(it, "Reusing configuration cache.") }
+
+        blood.appendText("\n@export(\"probe_add_one\")\npub fn add_one(value: i32) -> i32 { value + 1 }\n")
+        main.edit("divide(42, 6)", "consumer.raw.Raw.addOne(41)")
+        assertContains(runAgain(), "quotient 42")
+
+        blood.edit("add_one(value: i32) -> i32", "add_one(value: i64) -> i64")
+        main.edit("addOne(41)", "addOne(1L shl 40)")
+        assertContains(runAgain(), "quotient 1099511627777")
+
+        blood.edit("@export(\"probe_add_one\")\n", "")
+        val removed = gradle(*run).buildAndFail()
+        assertContains(removed.output, "Reusing configuration cache.")
+        assertContains(removed.output, "Unresolved reference 'addOne'")
+        main.edit("consumer.raw.Raw.addOne(1L shl 40)", "divide(42, 6)")
+        assertContains(runAgain(), "quotient 7")
+    }
+
+    @Test fun changedKotlinNamesDoNotRunBloodAgain() {
+        gradle("jvmJar").build()
+        buildScript.edit("kotlinName = \"divide\"", "kotlinName = \"quotient\"")
+        buildScript.edit("marrow {\n", "marrow {\n    exclude(\"probe_other\")\n")
+        root.resolve("src/commonMain/kotlin/Division.kt").edit("Raw.divide", "Raw.quotient")
+        val result = gradle("runFromJar").build()
+        assertContains(result.output, "quotient 7")
+        assertEquals(TaskOutcome.UP_TO_DATE, result.outcome("buildBloodJvm"))
+        assertEquals(TaskOutcome.SUCCESS, result.outcome("generateMarrowBindings"))
+    }
+
+    @Test fun needsADecisionForAnExportThatItCannotBind() {
+        gradle("generateMarrowBindings").build()
+        root.resolve("blood/probe.blood").appendText("\n@export(\"probe_half\")\npub fn half(value: f16) -> f16 { value }\n")
+        repeat(2) {
+            val output = gradle("jvmJar").buildAndFail().output
+            assertContains(output, "probe_half: Marrow does not support the result 'blood_f16'. Add exclude(\"probe_half\")")
+        }
+        buildScript.edit("marrow {\n", "marrow {\n    exclude(\"probe_half\")\n")
+        assertContains(gradle("runFromJar").build().output, "quotient 7")
+    }
+
+    @Test fun reportsSettingsForAnExportThatIsGone() {
+        root.resolve("blood/probe.blood").edit("@export(\"probe_shadow\")", "@export(\"probe_renamed\")")
+        assertContains(gradle("generateMarrowBindings").buildAndFail().output, "probe_shadow: this symbol has settings")
+    }
+
+    @Test fun stopsBeforeATargetWithOtherExports() {
+        val blood = root.resolve("blood/probe.blood")
+        val linux = arrayOf("compileKotlinLinuxX64", "--configuration-cache")
+        fun export(os: String, name: String, type: String) =
+            blood.appendText("\n@target(os: \"$os\")\n@export(\"probe_$name\")\npub fn ${name}_$os(value: $type) -> $type { value }\n")
+        export("linux", "only_linux", "i32")
+        export("macos", "only_macos", "i32")
+        export("macos", "width", "i32")
+        export("linux", "width", "i64")
+
+        val alone = gradle("jvmJar", "compileKotlinMacosArm64").build()
+        assertEquals(null, alone.outcome("buildBloodLinuxX64"))
+        val drift = gradle(*linux).buildAndFail()
+        assertEquals(TaskOutcome.FAILED, drift.outcome("checkMarrowBindingsLinuxX64"))
+        assertEquals(null, drift.outcome("cinteropMarrowLinuxX64"))
+        val none = "no such export"
+        for ((symbol, shared, other) in listOf(
+            Triple("probe_only_linux", none, "extern int32_t probe_only_linux(int32_t value);"),
+            Triple("probe_only_macos", "extern int32_t probe_only_macos(int32_t value);", none),
+            Triple("probe_width", "extern int32_t probe_width(int32_t value);", "extern int64_t probe_width(int64_t value);"),
+        )) assertContains(drift.output, "$symbol\n    shared bindings: $shared\n    this target:     $other\n")
+
+        buildScript.edit("marrow {\n", "marrow {\n    exclude(\"probe_only_linux\", \"probe_only_macos\", \"probe_width\")\n")
+        assertEquals(TaskOutcome.SUCCESS, gradle(*linux).build().outcome("cinteropMarrowLinuxX64"))
+        // The shared bindings and the Blood library stay the same, so only the check can stop this build.
+        buildScript.edit("\"probe_only_linux\", ", "")
+        assertEquals(TaskOutcome.FAILED, gradle(*linux).buildAndFail().outcome("checkMarrowBindingsLinuxX64"))
+    }
+
+    @Test fun needsTheLibraryAndTheKotlinPackage() {
+        for ((line, name) in listOf("    library = \"probe\"\n" to "library", "    kotlinPackage = \"consumer.raw\"\n" to "kotlinPackage")) {
+            buildScript.edit(line, "")
+            gradle("help").build()
+            assertContains(gradle("jvmJar").buildAndFail().output, "property '$name' doesn't have a configured value")
+            buildScript.edit("marrow {\n", "marrow {\n$line")
+        }
     }
 
     @Test fun installsBloodOnlyWhenATaskRunsIt() {

@@ -1,12 +1,3 @@
-import dev.staticvar.marrow.bindings.BindingSpec
-import dev.staticvar.marrow.bindings.BoundFunction
-import dev.staticvar.marrow.bindings.Parameter.ReadSlice
-import dev.staticvar.marrow.bindings.Parameter.WriteSlice
-import dev.staticvar.marrow.bindings.Scalar.UINT64
-import dev.staticvar.marrow.bindings.Scalar.UINT8
-import dev.staticvar.marrow.bindings.TextOverload.INPUT
-import dev.staticvar.marrow.bindings.TextOverload.TRANSFORM
-
 plugins {
     kotlin("multiplatform")
     id("com.android.kotlin.multiplatform.library")
@@ -14,20 +5,16 @@ plugins {
 }
 
 marrow {
+    library = "words"
+    kotlinPackage = "dev.staticvar.marrow.samples.words"
     // The unmodified Blood 0.0.26 C host example, with its license.
     source = rootProject.layout.projectDirectory.dir("marrow-plugin/src/test/resources/words")
-    // The package also exports words_each. Its header does not describe the callback, so it stays unbound.
-    binding = BindingSpec(
-        library = "words",
-        kotlinPackage = "dev.staticvar.marrow.samples.words",
-        objectName = "Bindings",
-        functions = listOf(
-            BoundFunction("words_count", "count", listOf(ReadSlice("text", UINT8)), UINT64, INPUT),
-            BoundFunction("words_average", "average", listOf(ReadSlice("text", UINT8)), UINT64, INPUT),
-            // Tidying only removes bytes, so the output always fits in the size of the input.
-            BoundFunction("words_tidy", "tidy", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64, TRANSFORM),
-        ),
-    )
+    // Its header does not describe the callback.
+    exclude("words_each")
+    function("words_count") { textInput() }
+    function("words_average") { textInput() }
+    // Tidying only removes bytes, so the output always fits in the size of the input.
+    function("words_tidy") { textTransform() }
 }
 
 kotlin {

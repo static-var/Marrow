@@ -5,7 +5,10 @@ import dev.staticvar.marrow.bindings.Parameter.Value
 import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 import java.io.Serializable
 
-/** Binds every export of a Blood package except [excluded]. Both [settings] and [excluded] name exports by their C symbols. */
+/**
+ * Binds every export of a Blood package except [excluded]. Both [settings] and [excluded] name exports by their C symbols.
+ * A header may lack an excluded export, because Blood can export a function for some targets only.
+ */
 internal data class BindingRequest(
     override val library: String,
     override val kotlinPackage: String,
@@ -38,9 +41,7 @@ internal data class ExportSettings(
 internal fun BindingRequest.resolve(header: String): BindingSpec {
     val exports = readExports(header)
     val symbols = exports.map { it.symbol }.toSet()
-    val problems = (settings.keys + excluded - symbols).map {
-        "$it: the package has settings or an exclusion for this symbol, but does not export it"
-    }.toMutableList()
+    val problems = (settings.keys - symbols).map { "$it: this symbol has settings, but the Blood header does not export it" }.toMutableList()
     val functions = exports.filter { it.symbol !in excluded }.sortedBy { it.symbol }.mapNotNull { export ->
         try {
             bind(export)
@@ -52,6 +53,24 @@ internal fun BindingRequest.resolve(header: String): BindingSpec {
     require(problems.isEmpty()) { "Marrow cannot bind '$library':\n${problems.joinToString("\n") { "  $it" }}" }
     return BindingSpec(library, kotlinPackage, objectName, functions)
 }
+
+/**
+ * Fails unless [other], the header of another target, has the functions of [canonical]. All targets share the Kotlin code
+ * and the C declarations that Marrow generates from [canonical].
+ */
+internal fun BindingRequest.checkSameExports(canonical: String, other: String) {
+    val expected = resolve(canonical).declarations
+    val found = resolve(other).declarations
+    val problems = (expected.keys + found.keys).sorted().filter { expected[it] != found[it] }.map {
+        "  $it\n    shared bindings: ${expected[it] ?: "no such export"}\n    this target:     ${found[it] ?: "no such export"}"
+    }
+    require(problems.isEmpty()) {
+        "The Blood exports of '$library' differ between targets:\n${problems.joinToString("\n")}\n" +
+            "Export the same functions for every target, or exclude the symbols"
+    }
+}
+
+private val BindingSpec.declarations get() = functions.associate { it.symbol to it.declaration }
 
 private class Export(val declaration: String, val returns: String, val symbol: String, val arguments: String)
 

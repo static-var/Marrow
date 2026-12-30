@@ -1,10 +1,4 @@
-import dev.staticvar.marrow.bindings.probe
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
-
-buildscript {
-    // The compiled Specs.kt of the plugin tests.
-    dependencies { classpath(files("specs")) }
-}
 
 plugins {
     kotlin("multiplatform") version "2.5.0"
@@ -13,8 +7,32 @@ plugins {
 }
 
 marrow {
-    source = file("blood")
-    binding = probe
+    library = "probe"
+    kotlinPackage = "probe"
+    objectName = "Probe"
+    function("probe_other") { kotlinName = "probe_bridge__packed_shadow" }
+    function("probe_mixed") {
+        offset("left")
+        offset("right")
+    }
+    function("probe_accumulate") { offset("samples") }
+    function("probe_last") { offset("values") }
+    function("probe_expect_byte") { textInput() }
+    function("probe_from_hex") { textTransform() }
+    function("probe_claim") { textTransform() }
+    val types = mapOf(
+        "i8" to "Byte", "i16" to "Short", "i32" to "Int", "i64" to "Long",
+        "u8" to "UByte", "u16" to "UShort", "u32" to "UInt", "u64" to "ULong",
+        "f32" to "Float", "f64" to "Double",
+    )
+    for ((blood, kotlin) in types) {
+        // The package exports no probe_divide_i32 and no probe_divide_u64.
+        if (blood != "i32" && blood != "u64") function("probe_divide_$blood") { kotlinName = "divide$kotlin" }
+        function("probe_halve_$blood") {
+            kotlinName = "halve$kotlin"
+            offset("values")
+        }
+    }
 }
 
 kotlin {

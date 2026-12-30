@@ -344,12 +344,11 @@ def declared_tests(*directories):
 
 def create_types_project(run):
     """Publishes the plugin and returns a new project that applies it."""
-    run.plugin("publishAllPublicationsToBuildRepository", "testClasses")
+    run.plugin("publishAllPublicationsToBuildRepository")
     project = OUTPUT / "types"
     clear([project])
     shutil.copytree(RESOURCES / "types", project)
     shutil.copytree(RESOURCES / "probe", project / "blood")
-    shutil.copytree(PLUGIN / "build/classes/kotlin/test", project / "specs")
     for name in ("settings.gradle.kts", "gradle.properties"):
         shutil.copy(RESOURCES / "consumer" / name, project)
     marrow = re.search(r"^marrowVersion=(.+)", (PLUGIN / "build/release/release.properties").read_text(), re.M)[1]
