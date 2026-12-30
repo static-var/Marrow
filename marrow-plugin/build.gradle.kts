@@ -13,6 +13,11 @@ val bloodRelease = requireNotNull(bloodReleases[bloodVersion]) {
 }
 group = "dev.staticvar"
 version = "$bloodVersion-$marrowVersion"
+description = "Builds Blood packages for Kotlin Multiplatform modules and generates Kotlin bindings for them."
+
+java {
+    withSourcesJar()
+}
 
 val releaseProperties = tasks.register<WriteProperties>("releaseProperties") {
     destinationFile = layout.buildDirectory.file("release/release.properties")
@@ -35,18 +40,31 @@ dependencies {
 gradlePlugin {
     plugins.create("marrow") {
         id = "dev.staticvar.marrow"
+        displayName = "Marrow"
+        description = project.description
         implementationClass = "dev.staticvar.marrow.MarrowPlugin"
     }
     plugins.create("marrowHostTest") {
         id = "dev.staticvar.marrow.host-test"
+        displayName = "Marrow host tests"
+        description = "Lets the Android host tests of a module call the Blood packages of the modules that it depends on."
         implementationClass = "dev.staticvar.marrow.MarrowHostTestPlugin"
     }
 }
 
 val pluginRepository = layout.buildDirectory.dir("repository")
-publishing.repositories.maven {
-    name = "build"
-    url = uri(pluginRepository)
+publishing {
+    repositories.maven {
+        name = "build"
+        url = uri(pluginRepository)
+    }
+    // The Gradle plugin for plugin development adds the JARs to the publication with this name.
+    publications.create<MavenPublication>("pluginMaven") {
+        pom {
+            name = "Marrow Gradle plugin"
+            description = project.description
+        }
+    }
 }
 
 /** The release that `upgradeTest` starts from and returns to. */
