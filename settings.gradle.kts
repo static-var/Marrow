@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 rootProject.name = "marrow"
 include(":benchmarks")
 include(":samples:words")
+include(":samples:shrunk")

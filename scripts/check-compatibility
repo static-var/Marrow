@@ -6,6 +6,8 @@
   scripts/check-compatibility --stage linux    run only this stage. Repeat the option for more
   ANDROID_SERIAL=emulator-5554 scripts/check-compatibility --stage device
                                                run the tests on this Android device. Only this option selects the stage
+  ANDROID_SERIAL=emulator-5554 scripts/check-compatibility --stage shrunk
+                                               run the shared tests in a release app that R8 shrinks. Only this option selects the stage
 
 Every selected stage runs for both releases, even after a failure. The exit code is 1 if a stage failed.
 Needs an Apple silicon Mac with a booted iPhone simulator, the Android SDK, and Docker with x86-64 emulation.
@@ -192,11 +194,7 @@ def types(run):
 
 def device(run):
     """Runs the tests of the samples and of the types project on the Android device in ANDROID_SERIAL."""
-    serial = os.environ["ANDROID_SERIAL"]
-    adb = Path(os.environ["ANDROID_HOME"], "platform-tools/adb")
-    properties = "getprop ro.build.version.sdk; getprop ro.product.cpu.abi; getconf PAGE_SIZE"
-    if not run.execute(adb, "-s", serial, "shell", properties):
-        raise Failed(f"The Android device {serial} is not available")
+    check_device(run)
     project = create_types_project(run)
     modules = {"marrow": ROOT, "words": ROOT / "samples/words", "types": project}
     reports = {name: module / "build/outputs/androidTest-results/connected/androidMain" for name, module in modules.items()}
@@ -215,6 +213,72 @@ def device(run):
     })
     if errors:
         raise Failed("; ".join(errors))
+
+
+def shrunk(run):
+    """Runs the shared tests on the Android device in ANDROID_SERIAL, inside a release app that R8 shrinks together with marrow.aar."""
+    check_device(run)
+    app = "dev.staticvar.marrow.samples.shrunk"
+    # With -u, the list includes a removed app whose data is still on the device. The option -R of install ignores that data.
+    listed, packages = shell(run, f"pm list packages -u {app}")
+    if not listed:
+        raise Failed("The device did not list its packages")
+    if f"package:{app}" in packages.splitlines():
+        raise Failed(f"The device already has {app} or its data")
+    outputs = ROOT / "samples/shrunk/build/outputs"
+    clear([outputs])
+    run.with_fresh_blood(["build-brief", "./gradlew", ":samples:shrunk:assembleRelease"])
+    apk = outputs / "apk/release/shrunk-release.apk"
+    check_shrunk(apk)
+    if not adb(run, "install", "-R", apk):
+        raise Failed(f"The device did not install {apk.relative_to(ROOT)}")
+    try:
+        finished, output = shell(run, f"am instrument -w -r {app}/.SharedTests")
+    finally:
+        uninstalled = adb(run, "uninstall", app)
+    errors = []
+    if not finished or not re.search(r"^INSTRUMENTATION_CODE: -1\s*\Z", output, re.M):
+        errors.append("The instrumentation did not finish")
+    passed = re.findall(r"^INSTRUMENTATION_STATUS: (\w+)=passed$", output, re.M)
+    errors += compare_tests(
+        run,
+        {"shrunk": {f"dev.staticvar.marrow.MarrowTest.{test}" for test in passed}},
+        {"shrunk": declared_tests(ROOT / "src/commonTest")},
+    )
+    if not uninstalled:
+        errors.append(f"The device did not uninstall {app}")
+    if errors:
+        raise Failed("; ".join(errors))
+
+
+def check_shrunk(apk):
+    """JNI finds Bindings by its name. R8 renames the other classes unless a rule keeps them."""
+    with ZipFile(apk) as archive:
+        libraries = {entry for entry in archive.namelist() if entry.endswith((".so", ".dylib"))}
+        dex = b"".join(archive.read(entry) for entry in archive.namelist() if entry.endswith(".dex"))
+    if libraries != {f"lib/arm64-v8a/libmarrow_{part}.so" for part in ("blood", "jni")}:
+        raise Failed(f"{apk.name} has the libraries {sorted(libraries)}")
+    if b"~~R8{" not in dex:
+        raise Failed(f"R8 did not write the code in {apk.name}")
+    kept = {name for name in ("Bindings", "Marrow", "MarrowTest") if f"Ldev/staticvar/marrow/{name};".encode() in dex}
+    if kept != {"Bindings"}:
+        raise Failed(f"{apk.name} should keep only the name of Bindings, but it keeps {sorted(kept)}")
+
+
+def adb(run, *arguments):
+    return run.execute(Path(os.environ["ANDROID_HOME"], "platform-tools/adb"), "-s", os.environ["ANDROID_SERIAL"], *arguments)
+
+
+def shell(run, command):
+    """Returns whether the command succeeded on the device, and the output of only this command."""
+    start = run.log.stat().st_size
+    succeeded = adb(run, "shell", command)
+    return succeeded, run.log.read_bytes()[start:].decode(errors="replace")
+
+
+def check_device(run):
+    if not adb(run, "shell", "getprop ro.build.version.sdk; getprop ro.product.cpu.abi; getconf PAGE_SIZE"):
+        raise Failed(f"The Android device {os.environ['ANDROID_SERIAL']} is not available")
 
 
 def build_errors(run, *commands):
@@ -290,7 +354,8 @@ def upgrade(run):
     run.plugin("upgradeTest", "--rerun", f"-Pmarrow.baseline={run.baseline}", results="upgradeTest")
 
 
-STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "types": types, "device": device}
+DEVICE_STAGES = {"device": device, "shrunk": shrunk}
+STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "types": types, **DEVICE_STAGES}
 
 
 def main():
@@ -303,9 +368,10 @@ def main():
     baseline, candidate = options.baseline, options.candidate
     if baseline == candidate:
         parser.error("Compare two different releases")
-    selected = options.stage or [name for name in [*STAGES, "upgrade"] if name != "device"]
-    if "device" in selected and not os.environ.get("ANDROID_SERIAL"):
-        parser.error("Set ANDROID_SERIAL to the device for the stage device")
+    selected = options.stage or [name for name in [*STAGES, "upgrade"] if name not in DEVICE_STAGES]
+    for name in DEVICE_STAGES:
+        if name in selected and not os.environ.get("ANDROID_SERIAL"):
+            parser.error(f"Set ANDROID_SERIAL to the device for the stage {name}")
 
     logs = OUTPUT / time.strftime("%Y%m%d-%H%M%S")
     results = {}

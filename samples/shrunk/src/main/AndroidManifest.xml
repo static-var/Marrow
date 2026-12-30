@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application />
+    <instrumentation
+        android:name=".SharedTests"
+        android:targetPackage="dev.staticvar.marrow.samples.shrunk" />
+</manifest>
