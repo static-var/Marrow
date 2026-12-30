@@ -48,7 +48,7 @@ class MarrowPluginTest {
     private var bloodVersion = Release.bloodVersion
 
     @BeforeTest fun restoreConsumer() {
-        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan", "jdk")) root.resolve(path).toPath().deleteRecursively()
+        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan", "jdk", "client", "app")) root.resolve(path).toPath().deleteRecursively()
         workspace.delete()
         lockFile.delete()
         File(resource("consumer").toURI()).copyRecursively(root, overwrite = true)
@@ -106,6 +106,32 @@ class MarrowPluginTest {
         // The build script takes priority over the Gradle property.
         buildScript.edit("marrow {\n", "marrow {\n    jdkHome = file(\"$fullJdk\")\n")
         assertEquals(TaskOutcome.SUCCESS, gradle(*link, *withoutJniHeaders()).build().outcome("linkJniJvm"))
+    }
+
+    @Test fun hostTestsOfAnotherAndroidModuleCallBlood() {
+        addAndroidModule("client", tests = "src/commonTest")
+        val test = arrayOf(":client:testAndroidHostTest", "--configuration-cache")
+        assertEquals(TaskOutcome.SUCCESS, gradle(*test).build().outcome("client:testAndroidHostTest"))
+        val again = gradle(*test).build()
+        assertContains(again.output, "Reusing configuration cache.")
+        assertEquals(TaskOutcome.UP_TO_DATE, again.outcome("client:testAndroidHostTest"))
+
+        root.resolve("blood/probe.blood").edit("probe_shadow / probe_rt_last_trap_code", "probe_shadow - probe_rt_last_trap_code")
+        assertEquals(TaskOutcome.FAILED, gradle(*test).buildAndFail().outcome("client:testAndroidHostTest"))
+    }
+
+    @Test fun androidAppUsesTheMacosLibrariesOnlyInHostTests() {
+        addAndroidModule("app", tests = "src/test")
+        val assembled = gradle(":app:assembleDebug", *withoutJniHeaders()).build()
+        for (task in listOf("buildBloodJvm", "linkJniJvm")) assertEquals(null, assembled.outcome(task), task)
+        val apk = ZipFile(root.resolve("app/build/outputs/apk/debug/app-debug.apk")).use { zip -> zip.entries().toList().map { it.name } }
+        assertEquals(
+            listOf("lib/arm64-v8a/libprobe_blood.so", "lib/arm64-v8a/libprobe_jni.so"),
+            apk.filter { it.endsWith(".so") || it.endsWith(".dylib") }.sorted(),
+        )
+
+        environment = emptyMap()
+        assertEquals(TaskOutcome.SUCCESS, gradle(":app:testDebugUnitTest").build().outcome("app:testDebugUnitTest"))
     }
 
     @Test fun changedBloodCodeRunsTheTestsAgain() {
@@ -483,6 +509,21 @@ class MarrowPluginTest {
         for ((version, directory) in installed) {
             assertEquals(-1, Files.mismatch(official(version).resolve("release/blood").toPath(), directory.resolve("blood").toPath()))
         }
+    }
+
+    /** Turns the consumer into an Android library without tests and moves its tests to a module that depends on it. */
+    private fun addAndroidModule(name: String, tests: String) {
+        val module = root.resolve(name)
+        File(resource("android/$name").toURI()).copyRecursively(module)
+        root.resolve("settings.gradle.kts").appendText("include(\":$name\")\n")
+        root.resolve("src/commonTest").copyRecursively(module.resolve(tests))
+        root.resolve("src/commonTest").deleteRecursively()
+        buildScript.edit("plugins {\n", "plugins {\n    id(\"com.android.kotlin.multiplatform.library\") version \"9.5.3\"\n")
+        buildScript.edit(
+            "    jvm()\n    macosArm64()\n    linuxX64()\n    linuxArm64()\n",
+            "    android {\n        namespace = \"consumer\"\n        compileSdk = 36\n        minSdk = 28\n    }\n",
+        )
+        buildScript.writeText(buildScript.readText().substringBefore("val jvmMain"))
     }
 
     /** The bound package depends on `shared` by its path, and `shared` depends on `deep` by its name. */

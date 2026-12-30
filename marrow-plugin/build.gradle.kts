@@ -37,6 +37,10 @@ gradlePlugin {
         id = "dev.staticvar.marrow"
         implementationClass = "dev.staticvar.marrow.MarrowPlugin"
     }
+    plugins.create("marrowHostTest") {
+        id = "dev.staticvar.marrow.host-test"
+        implementationClass = "dev.staticvar.marrow.MarrowHostTestPlugin"
+    }
 }
 
 val pluginRepository = layout.buildDirectory.dir("repository")

@@ -6,19 +6,15 @@ import java.io.File
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.InputDirectory
-import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.kotlin.dsl.create
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.register
-import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
@@ -31,8 +27,6 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
 internal const val ANDROID_API = 28
 internal const val MACOS_VERSION = "15.0"
 internal const val IOS_VERSION = "17.4"
-
-private const val ANDROID_PLUGIN = "com.android.kotlin.multiplatform.library"
 
 /** The Blood package that this module binds. */
 interface MarrowExtension {
@@ -77,6 +71,7 @@ class MarrowPlugin : Plugin<Project> {
         kotlin.sourceSets.named("commonMain") { this.kotlin.srcDir(tasks.generate.flatMap { it.common }) }
         kotlin.targets.configureEach { bind(project, tasks) }
         project.pluginManager.withPlugin(ANDROID_PLUGIN) { packageForAndroid(project, tasks) }
+        project.pluginManager.apply(MarrowHostTestPlugin::class.java)
     }
 }
 
@@ -90,6 +85,8 @@ private fun KotlinTarget.bind(project: Project, tasks: MarrowTasks) {
         KotlinPlatformType.androidJvm -> {
             if (!project.pluginManager.hasPlugin(ANDROID_PLUGIN)) throw GradleException("Marrow needs the $ANDROID_PLUGIN plugin")
             main { defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.jni }) }
+            val libraries = tasks.sharedJni.flatMap { it.libraries }
+            project.configurations.named { it == runtimeElementsConfigurationName }.configureEach { shareHostLibraries(libraries) }
         }
         KotlinPlatformType.native -> bindNative(this as KotlinNativeTarget, project, tasks)
         else -> unsupported(this)
@@ -144,20 +141,9 @@ private fun packageForAndroid(project: Project, tasks: MarrowTasks) {
         if (variant.minSdk.apiLevel < ANDROID_API) throw GradleException("Marrow needs minSdk $ANDROID_API or later")
         checkNotNull(variant.sources.jniLibs)
             .addGeneratedSourceDirectory(tasks.jni(NativeTarget.ANDROID)) { it.outputDirectory }
-        for (test in variant.hostTests.values) {
-            val libraryPath = NativeLibraryPath(tasks.jni(NativeTarget.JVM).flatMap { it.libraries })
-            test.configureTestTask { it.jvmArgumentProviders.add(libraryPath) }
-        }
+        // MarrowHostTestPlugin gives these libraries to the tests.
+        if (variant.hostTests.isNotEmpty()) tasks.jni(NativeTarget.JVM)
     }
-}
-
-/** Android host tests run Android bytecode on the JVM, so they need the macOS libraries. */
-private class NativeLibraryPath(
-    @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    val directory: Provider<Directory>,
-) : CommandLineArgumentProvider {
-    override fun asArguments() = listOf("-Djava.library.path=${directory.get()}")
 }
 
 /** Registers a task when the first target asks for it. */
@@ -168,17 +154,32 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
     /** Path of the NDK. It has a value only if the module has an Android target. */
     val ndk: Property<String> = project.objects.property(String::class.java)
 
-    private val blood = sortedMapOf<NativeTarget, TaskProvider<BuildBlood>>()
+    /** The targets that this module builds for its own use. The first one supplies the header. */
+    private val ownTargets = sortedSetOf<NativeTarget>()
+    private val blood = mutableMapOf<NativeTarget, TaskProvider<BuildBlood>>()
     private val jni = mutableMapOf<NativeTarget, TaskProvider<LinkJni>>()
     private val output = project.layout.buildDirectory.dir("marrow")
 
     val generate: TaskProvider<GenerateBindings> = project.tasks.register<GenerateBindings>("generateMarrowBindings") {
         binding.set(marrow.binding)
-        header.set(project.provider { blood.values.first() }.flatMap { it }.flatMap { it.header })
+        header.set(project.provider { blood.getValue(ownTargets.first()) }.flatMap { it }.flatMap { it.header })
         outputDirectory.set(output.map { it.dir("generated") })
     }
 
-    fun blood(target: NativeTarget) = blood.getOrPut(target) {
+    /** The macOS libraries for the host tests of other modules. An Android build of this module does not need them. */
+    val sharedJni: TaskProvider<LinkJni> get() = linkJni(NativeTarget.JVM)
+
+    fun blood(target: NativeTarget): TaskProvider<BuildBlood> {
+        ownTargets.add(target)
+        return buildBlood(target)
+    }
+
+    fun jni(target: NativeTarget): TaskProvider<LinkJni> {
+        ownTargets.add(target)
+        return linkJni(target)
+    }
+
+    private fun buildBlood(target: NativeTarget) = blood.getOrPut(target) {
         project.tasks.register<BuildBlood>("buildBlood${target.taskSuffix}") {
             binding.set(marrow.binding)
             source.set(marrow.source)
@@ -206,8 +207,8 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
         }
     }
 
-    fun jni(target: NativeTarget) = jni.getOrPut(target) {
-        val bloodTask = blood(target)
+    private fun linkJni(target: NativeTarget) = jni.getOrPut(target) {
+        val bloodTask = buildBlood(target)
         project.tasks.register<LinkJni>("linkJni${target.taskSuffix}") {
             binding.set(marrow.binding)
             this.target.set(target)
