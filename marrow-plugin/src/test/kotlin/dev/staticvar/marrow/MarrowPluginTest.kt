@@ -41,13 +41,14 @@ class MarrowPluginTest {
     private val lockFile = root.resolve("package.lock")
     private val linked = root.resolve("linked")
     private val toolchains = gradleHome.resolve("caches/marrow/blood")
+    private val fullJdk = File(System.getProperty("java.home"))
     private var environment = emptyMap<String, String>()
 
     /** The Blood release of the plugin that the consumer applies. */
     private var bloodVersion = Release.bloodVersion
 
     @BeforeTest fun restoreConsumer() {
-        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan")) root.resolve(path).toPath().deleteRecursively()
+        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan", "jdk")) root.resolve(path).toPath().deleteRecursively()
         workspace.delete()
         lockFile.delete()
         File(resource("consumer").toURI()).copyRecursively(root, overwrite = true)
@@ -72,6 +73,39 @@ class MarrowPluginTest {
         for (task in listOf("buildBloodJvm", "buildBloodMacos", "generateMarrowBindings", "linkJniJvm", "jvmTest", "macosArm64Test")) {
             assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(task), task)
         }
+    }
+
+    @Test fun findsJniHeadersIfTheJdkOfGradleHasNone() {
+        val run = arrayOf("runFromJar", *withoutJniHeaders(), "--configuration-cache")
+        assertContains(gradle(*run).buildAndFail().output, "Install a full JDK or set marrow.jdkHome")
+
+        val detected = arrayOf(*run, "-Porg.gradle.java.installations.paths=$fullJdk")
+        assertContains(gradle(*detected).build().output, "quotient 7")
+        val again = gradle(*detected).build()
+        assertContains(again.output, "Reusing configuration cache.")
+        assertEquals(TaskOutcome.UP_TO_DATE, again.outcome("linkJniJvm"))
+    }
+
+    @Test fun usesOnlyTheJdkThatTheBuildSelects() {
+        val selected = root.resolve("jdk/selected")
+        val headers = selected.resolve("include")
+        val link = arrayOf("linkJniJvm", "-Pmarrow.jdkHome=jdk/selected", "--configuration-cache")
+        val incomplete = "marrow.jdkHome is $selected, but"
+        headers.mkdirs()
+        fullJdk.resolve("include/jni.h").copyTo(headers.resolve("jni.h"))
+        assertContains(gradle(*link).buildAndFail().output, incomplete)
+        gradle("buildBloodJvm", "compileKotlinMacosArm64", *link.drop(1).toTypedArray()).build()
+
+        fullJdk.resolve("include/darwin/jni_md.h").copyTo(headers.resolve("darwin/jni_md.h"))
+        assertEquals(TaskOutcome.SUCCESS, gradle(*link, *withoutJniHeaders()).build().outcome("linkJniJvm"))
+        headers.resolve("jni.h").delete()
+        val output = gradle(*link, *withoutJniHeaders()).buildAndFail().output
+        assertContains(output, "Reusing configuration cache.")
+        assertContains(output, incomplete)
+
+        // The build script takes priority over the Gradle property.
+        buildScript.edit("marrow {\n", "marrow {\n    jdkHome = file(\"$fullJdk\")\n")
+        assertEquals(TaskOutcome.SUCCESS, gradle(*link, *withoutJniHeaders()).build().outcome("linkJniJvm"))
     }
 
     @Test fun changedBloodCodeRunsTheTestsAgain() {
@@ -496,6 +530,18 @@ class MarrowPluginTest {
         val output = process.inputReader().readText()
         assertEquals(0, process.waitFor(), "${command.joinToString(" ")}\n$output")
         return output
+    }
+
+    /** Runs Gradle with a copy of [fullJdk] that has no JNI headers, like the runtime of Android Studio, and hides every other JDK. */
+    private fun withoutJniHeaders(): Array<String> {
+        val jdk = root.resolve("jdk/headerless")
+        if (!jdk.exists()) {
+            jdk.parentFile.mkdirs()
+            execute(root, "cp", "-cR", fullJdk.path, jdk.path)
+            assertTrue(jdk.resolve("include").deleteRecursively())
+        }
+        environment = mapOf("JAVA_HOME" to jdk.path)
+        return arrayOf("-Dorg.gradle.java.home=$jdk", "-Porg.gradle.java.installations.auto-detect=false")
     }
 
     private fun writePackage(name: String, fields: String, code: String) {

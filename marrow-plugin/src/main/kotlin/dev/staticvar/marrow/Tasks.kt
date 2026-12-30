@@ -15,9 +15,11 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileSystemOperations
 import org.gradle.api.file.RegularFile
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
+import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
@@ -29,6 +31,7 @@ import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.kotlin.dsl.newInstance
 import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
 import org.jetbrains.kotlin.konan.target.PlatformManager
@@ -272,11 +275,25 @@ abstract class LinkJni : MarrowTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sources: DirectoryProperty
 
+    /** See [MarrowExtension.jdkHome]. */
+    @get:Internal
+    abstract val jdkHome: DirectoryProperty
+
     /** The `include` directory of a JDK. Android uses the headers in [ndk] instead. */
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     @get:Optional
-    abstract val jdkHeaders: DirectoryProperty
+    val jdkHeaders: Provider<File>
+        get() = providers.systemProperty("java.home").map { current ->
+            if (target.get() == NativeTarget.ANDROID) return@map null
+            jniHeaders(jdkHome.orNull?.asFile, File(current)) { objects.newInstance<JniHeaders>().detect() }
+        }
+
+    @get:Inject
+    internal abstract val providers: ProviderFactory
+
+    @get:Inject
+    internal abstract val objects: ObjectFactory
 
     @get:Input
     @get:Optional
@@ -310,9 +327,10 @@ abstract class LinkJni : MarrowTask() {
             )
         } else {
             adapter = spec.jniDylib
+            val headers = jdkHeaders.get()
             compiler = listOf(
                 "clang", "-dynamiclib", "-mmacosx-version-min=$MACOS_VERSION",
-                "-I${jdkHeaders.get()}", "-I${jdkHeaders.get()}/darwin",
+                "-I$headers", "-I$headers/darwin",
                 "-install_name", "@rpath/$adapter", "-Wl,-rpath,@loader_path",
             )
         }

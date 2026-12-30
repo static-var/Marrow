@@ -49,6 +49,13 @@ interface MarrowExtension {
      * The default is the `BLOOD_LLVM_BIN` environment variable, then the LLVM that Kotlin/Native downloads.
      */
     val llvmBin: DirectoryProperty
+
+    /**
+     * The home directory of a JDK with JNI headers, for the macOS JVM library.
+     * The default is the Gradle property `marrow.jdkHome`, relative to the settings directory, then the JDK that runs Gradle,
+     * then another JDK that Gradle detects on this computer.
+     */
+    val jdkHome: DirectoryProperty
 }
 
 /**
@@ -63,6 +70,7 @@ class MarrowPlugin : Plugin<Project> {
         val marrow = project.extensions.create<MarrowExtension>("marrow")
         marrow.ndkVersion.convention("30.0.16248370")
         marrow.llvmBin.convention(project.layout.dir(project.providers.environmentVariable("BLOOD_LLVM_BIN").map(::File)))
+        marrow.jdkHome.convention(project.layout.settingsDirectory.dir(project.providers.gradleProperty("marrow.jdkHome")))
         val tasks = MarrowTasks(project, marrow)
 
         val kotlin = project.extensions.getByType<KotlinMultiplatformExtension>()
@@ -208,7 +216,7 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
             if (target == NativeTarget.ANDROID) {
                 ndk.set(this@MarrowTasks.ndk)
             } else {
-                jdkHeaders.set(File(System.getProperty("java.home"), "include"))
+                jdkHome.set(marrow.jdkHome)
             }
             // The Android plugin replaces this location.
             outputDirectory.set(output.map { it.dir("jni/${target.taskSuffix.lowercase()}") })
