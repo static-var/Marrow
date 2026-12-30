@@ -1,13 +1,14 @@
 #!/bin/bash
 # Links the Kotlin/Native Linux tests on this Mac and runs them in Debian containers. Needs Docker with x86-64 emulation.
 # Passes its arguments to Gradle, for example -Pmarrow.bloodVersion=0.0.26.
+# Tests the project in DIR instead of the samples if the arguments start with -p DIR. The path is relative to this repository.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 image=debian:bookworm-slim
 glibc="glibc 2.36"
 modules=(. samples/words)
-build-brief ./gradlew linkDebugTestLinuxX64 linkDebugTestLinuxArm64 \
-    :samples:words:linkDebugTestLinuxX64 :samples:words:linkDebugTestLinuxArm64 "$@"
+if [ "${1:-}" = -p ]; then modules=("$2"); fi
+build-brief ./gradlew linkDebugTestLinuxX64 linkDebugTestLinuxArm64 "$@"
 
 run() {
     echo "== $1 on $3 =="

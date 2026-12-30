@@ -6,7 +6,7 @@
   scripts/check-compatibility --stage linux    run only this stage. Repeat the option for more
 
 Every stage runs for both releases, even after a failure. The exit code is 1 if a stage failed.
-Needs an Apple silicon Mac with an iPhone simulator, the Android SDK, and Docker with x86-64 emulation.
+Needs an Apple silicon Mac with a booted iPhone simulator, the Android SDK, and Docker with x86-64 emulation.
 """
 import argparse
 import os
@@ -22,9 +22,11 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "build/compatibility"
-RELEASES = ROOT / "marrow-plugin/releases"
+PLUGIN = ROOT / "marrow-plugin"
+RELEASES = PLUGIN / "releases"
+RESOURCES = PLUGIN / "src/test/resources"
 MODULES = {"": ROOT, ":samples:words": ROOT / "samples/words"}
-# The samples install Blood in a Gradle user home of their own.
+# The samples and the types project install Blood in a Gradle user home of their own.
 GRADLE_HOME = OUTPUT / "gradle-home"
 INSTALLED = GRADLE_HOME / "caches/marrow/blood"
 PAGE = 16 * 1024
@@ -43,6 +45,7 @@ class Run:
         self.logs = logs
         self.log = logs / "output.log"
         self.tests = 0
+        self.targets = {}
         self.failures = []
         logs.mkdir(parents=True)
 
@@ -61,7 +64,7 @@ class Run:
         return [f"-Pmarrow.bloodVersion={version}", f"-Pmarrow.toolchainArchive={ROOT}/build/toolchain/{version}/blood.tgz"]
 
     def plugin(self, *tasks, version=None, results=None):
-        reports = [ROOT / "marrow-plugin/build/test-results" / results] if results else []
+        reports = [PLUGIN / "build/test-results" / results] if results else []
         clear(reports)
         passed = self.execute("build-brief", "./gradlew", "-p", "marrow-plugin", *tasks, "--continue", *self.options(version))
         self.finish(passed, reports)
@@ -71,16 +74,16 @@ class Run:
         clear(reports)
         arguments = [a for test in tests for name in MODULES for a in (f"{name}:{test}", "--rerun")]
         arguments += [f"{name}:{task}" for name in MODULES for task in tasks]
-        self.with_fresh_blood("build-brief", "./gradlew", *arguments, reports=reports)
+        self.with_fresh_blood(["build-brief", "./gradlew", *arguments], reports=reports)
 
-    def with_fresh_blood(self, *command, reports=()):
-        """Fails if a sample build ran another release, for example because it ignored the version property."""
+    def with_fresh_blood(self, *commands, reports=()):
+        """Runs every command, even after a failure. Fails if a build ran another release, for example because it ignored the version property."""
         clear([INSTALLED, *(module / "build/marrow" for module in MODULES.values())])
-        passed = self.execute(*command, "--continue", "--parallel", *self.options(), samples=True)
-        self.finish(passed, reports)
+        passed = [self.execute(*command, "--continue", "--parallel", *self.options(), samples=True) for command in commands]
+        self.finish(all(passed), reports)
         installed = {path.name.split("-")[0] for path in INSTALLED.iterdir() if path.is_dir()}
         if installed != {self.version}:
-            raise Failed(f"The samples used Blood {sorted(installed)}")
+            raise Failed(f"The builds used Blood {sorted(installed)}")
 
     def finish(self, passed, reports):
         for report in reports:
@@ -151,11 +154,81 @@ def check_elf(name, data):
 
 
 def linux(run):
-    run.with_fresh_blood("scripts/test-linux")
+    run.with_fresh_blood(["scripts/test-linux"])
     passed = [int(count) for count in re.findall(r"\[  PASSED  \] (\d+) test", run.log.read_text(errors="replace"))]
     run.tests = sum(passed)
     if len(passed) != 4 or 0 in passed:
         raise Failed(f"Expected tests in four Linux runs, but they ran {passed}")
+
+
+def types(run):
+    """Runs the scalar, slice and text tests of the plugin in a new project that applies the published plugin."""
+    run.plugin("publishAllPublicationsToBuildRepository", "testClasses")
+    project = OUTPUT / "types"
+    declared = create_types_project(project, run.version)
+    path = project.relative_to(ROOT)
+    reports = {target: project / f"build/test-results/{target}Test" for target in ("jvm", "macosArm64", "iosSimulatorArm64")}
+    tests = [report.name for report in reports.values()]
+    errors = []
+    try:
+        run.with_fresh_blood(
+            ["build-brief", "./gradlew", "-p", path, *tests, "linkDebugTestIosArm64"],
+            ["scripts/test-linux", "-p", path],
+        )
+    except Failed as e:
+        errors.append(str(e))
+
+    passed = {target: passed_in_report(report, target, run.logs) for target, report in reports.items()}
+    log = run.log.read_text(errors="replace")
+    for target, platform in (("linuxX64", "linux/amd64"), ("linuxArm64", "linux/arm64")):
+        output = log.partition(f"== {path} on {platform} ==\n")[2].partition("\n== ")[0]
+        passed[target] = set(re.findall(r"^\[       OK \] (\S+)", output, re.M))
+    run.targets = {target: len(names) for target, names in passed.items()}
+    run.tests = sum(run.targets.values())
+    for target, names in passed.items():
+        if names != declared:
+            difference = f", check {', '.join(sorted(names ^ declared))}" if names else ""
+            errors.append(f"{target} passed {len(names)} of {len(declared)} tests{difference}")
+    if not (project / "build/bin/iosArm64/debugTest/test.kexe").is_file():
+        errors.append("iosArm64 has no test binary")
+    if errors:
+        raise Failed("; ".join(errors))
+
+
+def create_types_project(project, version):
+    """Returns the names of the tests in the project."""
+    clear([project])
+    shutil.copytree(RESOURCES / "types", project)
+    shutil.copytree(RESOURCES / "probe", project / "blood")
+    shutil.copytree(PLUGIN / "build/classes/kotlin/test", project / "specs")
+    for name in ("settings.gradle.kts", "gradle.properties"):
+        shutil.copy(RESOURCES / "consumer" / name, project)
+    marrow = re.search(r"^marrowVersion=(.+)", (PLUGIN / "build/release/release.properties").read_text(), re.M)[1]
+    values = {"MARROW_VERSION": f"{version}-{marrow}", "MARROW_REPOSITORY": str(PLUGIN / "build/repository")}
+    for file in project.glob("*.kts"):
+        text = file.read_text()
+        for name, value in values.items():
+            text = text.replace(name, value)
+        file.write_text(text)
+    sources = project / "src/commonTest/kotlin"
+    sources.mkdir(parents=True)
+    declared = set()
+    for name in ("ProbeTest", "SliceTest", "TextTest"):
+        source = RESOURCES / f"smoke/src/commonTest/kotlin/{name}.kt"
+        shutil.copy(source, sources)
+        declared |= {f"probe.{name}.{test}" for test in re.findall(r"@Test fun (\w+)", source.read_text())}
+    return declared
+
+
+def passed_in_report(report, target, logs):
+    names = set()
+    for file in report.glob("*.xml"):
+        shutil.copy(file, logs)
+        for case in ET.parse(file).iter("testcase"):
+            if all(case.find(outcome) is None for outcome in ("skipped", "failure", "error")):
+                names.add(f"{case.get('classname')}.{case.get('name')}")
+    # Kotlin/Native reports start with the name of the task.
+    return {name.removeprefix(f"{report.name}.").removesuffix(f"[{target}]") for name in names}
 
 
 def upgrade(run):
@@ -163,7 +236,7 @@ def upgrade(run):
     run.plugin("upgradeTest", "--rerun", f"-Pmarrow.baseline={run.baseline}", results="upgradeTest")
 
 
-STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux}
+STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "types": types}
 
 
 def main():
@@ -190,7 +263,8 @@ def main():
         except Exception as e:
             error = str(e) if isinstance(e, Failed) else repr(e)
         results[name, version] = error
-        outcome = f"FAILED: {error}\n    {run.logs}" if error else f"passed, {run.tests} tests" if run.tests else "passed"
+        targets = "".join(f", {target} {count}" for target, count in run.targets.items())
+        outcome = f"FAILED: {error}\n    {run.logs}" if error else f"passed, {run.tests} tests{targets}" if run.tests else "passed"
         print(f"{version:8} {name:10} {outcome} ({time.monotonic() - start:.0f} s)", flush=True)
 
     print(f"Blood {baseline} -> {candidate}. Logs: {logs}", flush=True)
