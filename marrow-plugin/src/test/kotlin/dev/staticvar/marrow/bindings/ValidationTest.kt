@@ -4,6 +4,7 @@ import dev.staticvar.marrow.bindings.Parameter.ReadBytes
 import dev.staticvar.marrow.bindings.Parameter.Value
 import dev.staticvar.marrow.bindings.Parameter.WriteBytes
 import dev.staticvar.marrow.bindings.Scalar.INT32
+import dev.staticvar.marrow.bindings.Scalar.UINT32
 import dev.staticvar.marrow.bindings.Scalar.UINT64
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -21,6 +22,7 @@ class ValidationTest {
     @Test fun rejectsDeclarationsThatDiffer() {
         val changes = listOf(
             marrow.copy(functions = listOf(divide.copy(returns = UINT64))),
+            marrow.copy(functions = listOf(divide.copy(returns = UINT32))),
             marrow.copy(functions = listOf(divide.copy(returns = null))),
             marrow.copy(functions = listOf(divide.copy(parameters = divide.parameters.reversed()))),
             marrow.copy(functions = listOf(divide.copy(parameters = listOf(Value("a", INT32), Value("b", UINT64))))),

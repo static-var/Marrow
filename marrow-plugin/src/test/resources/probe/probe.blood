@@ -30,3 +30,43 @@ pub fn mixed(base: u64, left: [u8], divisor: i32, mut out: [u8], right: [u8], la
     for i in 0..out.len() { out[i] = (last / divisor).to_u8() }
     total
 }
+
+@export("probe_divide_i8")
+pub fn divide_i8(a: i8, b: i8) -> i8 { a / b }
+
+@export("probe_divide_i16")
+pub fn divide_i16(a: i16, b: i16) -> i16 { a / b }
+
+@export("probe_divide_i64")
+pub fn divide_i64(a: i64, b: i64) -> i64 { a / b }
+
+@export("probe_divide_u8")
+pub fn divide_u8(a: u8, b: u8) -> u8 { a / b }
+
+@export("probe_divide_u16")
+pub fn divide_u16(a: u16, b: u16) -> u16 { a / b }
+
+@export("probe_divide_u32")
+pub fn divide_u32(a: u32, b: u32) -> u32 { a / b }
+
+@export("probe_divide_f32")
+pub fn divide_f32(a: f32, b: f32) -> f32 { a / b }
+
+@export("probe_divide_f64")
+pub fn divide_f64(a: f64, b: f64) -> f64 { a / b }
+
+@export("probe_and_not")
+pub fn and_not(a: bool, b: bool) -> bool { a && !b }
+
+/// Has more integer parameters than ARM64 has registers, so the narrow ones at the end go on the stack.
+@export("probe_every_scalar")
+pub fn every_scalar(
+    negate: bool, big: i64, text: [u8], wide: u32, mut out: [u8], tiny: i8, small: u8, x: f32, low: i16,
+    high: u16, y: f64, half: bool, delta: i32, whole: u64,
+) -> f64 {
+    let total = big.to_f64() + wide.to_f64() + tiny.to_f64() + small.to_f64() + low.to_f64() + high.to_f64()
+    total += delta.to_f64() + whole.to_f64() + x.to_f64() + y
+    if half { total += 0.5 }
+    for i in 0..out.len() { out[i] = text[i] }
+    if negate { 0.0 - total } else { total }
+}

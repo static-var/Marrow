@@ -45,7 +45,7 @@ private fun externalKotlin(spec: BindingSpec, load: String) = buildString {
     appendLine("    }")
     for (function in spec.functions) {
         appendLine()
-        // Kotlin mangles JVM names that involve ULong. JNI needs the plain name.
+        // Kotlin mangles JVM names that involve unsigned types. JNI needs the plain name.
         appendLine("    @JvmName(\"${function.kotlinName}\")")
         appendLine("    actual external ${function.kotlinSignature}")
     }

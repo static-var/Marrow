@@ -82,9 +82,19 @@ sealed interface Parameter : Serializable {
     data class WriteBytes(override val name: String) : Parameter
 }
 
+/** The Blood scalars that Kotlin has too. Blood also exports `f16`, which Kotlin cannot represent. */
 enum class Scalar(internal val c: String, internal val jni: String, internal val kotlin: String) {
+    INT8("int8_t", "jbyte", "Byte"),
+    INT16("int16_t", "jshort", "Short"),
     INT32("int32_t", "jint", "Int"),
+    INT64("int64_t", "jlong", "Long"),
+    UINT8("uint8_t", "jbyte", "UByte"),
+    UINT16("uint16_t", "jshort", "UShort"),
+    UINT32("uint32_t", "jint", "UInt"),
     UINT64("uint64_t", "jlong", "ULong"),
+    FLOAT("float", "jfloat", "Float"),
+    DOUBLE("double", "jdouble", "Double"),
+    BOOL("bool", "jboolean", "Boolean"),
 }
 
 internal val Parameter.hasOffset get() = this is Parameter.ReadBytes && offset

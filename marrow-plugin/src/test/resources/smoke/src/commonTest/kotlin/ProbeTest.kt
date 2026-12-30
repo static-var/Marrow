@@ -35,4 +35,68 @@ class ProbeTest {
         assertFailsWith<IllegalArgumentException> { Probe.mixed(base, bytes, 5, 2, out, bytes, 0, 8) }
         assertFailsWith<IllegalArgumentException> { Probe.mixed(base, bytes, 0, 2, bytes, out, 0, 8) }
     }
+
+    @Test fun signedIntegersKeepTheirSignAndTrapOnOverflow() {
+        for (value in Byte.MIN_VALUE..Byte.MAX_VALUE) assertEquals(value.toByte(), Probe.divideByte(value.toByte(), 1))
+        assertEquals(-42, Probe.divideByte(-127, 3))
+        assertFailsWith<ArithmeticException> { Probe.divideByte(Byte.MIN_VALUE, -1) }
+
+        for (value in listOf(Short.MIN_VALUE, -1, 0, 128, Short.MAX_VALUE)) assertEquals(value, Probe.divideShort(value, 1))
+        assertEquals(-4681, Probe.divideShort(Short.MIN_VALUE, 7))
+        assertFailsWith<ArithmeticException> { Probe.divideShort(Short.MIN_VALUE, -1) }
+
+        for (value in listOf(Long.MIN_VALUE, -1, 0, 1L shl 32, Long.MAX_VALUE)) assertEquals(value, Probe.divideLong(value, 1))
+        assertEquals(-1317624576693539401, Probe.divideLong(Long.MIN_VALUE, 7))
+        assertFailsWith<ArithmeticException> { Probe.divideLong(Long.MIN_VALUE, -1) }
+    }
+
+    @Test fun unsignedIntegersKeepTheirHighBits() {
+        for (value in UByte.MIN_VALUE..UByte.MAX_VALUE) assertEquals(value.toUByte(), Probe.divideUByte(value.toUByte(), 1u))
+        assertEquals(36u, Probe.divideUByte(255u, 7u))
+        assertEquals(1u, Probe.divideUByte(255u, 254u))
+        assertFailsWith<ArithmeticException> { Probe.divideUByte(255u, 0u) }
+
+        for (value in listOf<UShort>(0u, 32768u, 65535u)) assertEquals(value, Probe.divideUShort(value, 1u))
+        assertEquals(1u, Probe.divideUShort(65535u, 65534u))
+        assertFailsWith<ArithmeticException> { Probe.divideUShort(65535u, 0u) }
+
+        for (value in listOf(0u, 1u shl 31, UInt.MAX_VALUE)) assertEquals(value, Probe.divideUInt(value, 1u))
+        assertEquals(1u, Probe.divideUInt(UInt.MAX_VALUE, UInt.MAX_VALUE - 1u))
+        assertFailsWith<ArithmeticException> { Probe.divideUInt(UInt.MAX_VALUE, 0u) }
+    }
+
+    /** `toBits` tells the zeros apart and gives every NaN the same value. */
+    @Test fun floatingPointKeepsEveryBit() {
+        val floats = listOf(0f, -0f, Float.MIN_VALUE, -Float.MAX_VALUE, 0.1f, Float.NEGATIVE_INFINITY, Float.NaN)
+        for (value in floats) assertEquals(value.toBits(), Probe.divideFloat(value, 1f).toBits())
+        assertEquals(1f / 3f, Probe.divideFloat(1f, 3f))
+        assertEquals(Float.NEGATIVE_INFINITY, Probe.divideFloat(1f, -0f))
+
+        val doubles = listOf(0.0, -0.0, Double.MIN_VALUE, -Double.MAX_VALUE, 0.1, Double.NEGATIVE_INFINITY, Double.NaN)
+        for (value in doubles) assertEquals(value.toBits(), Probe.divideDouble(value, 1.0).toBits())
+        assertEquals(1.0 / 3.0, Probe.divideDouble(1.0, 3.0))
+        assertEquals(Double.NEGATIVE_INFINITY, Probe.divideDouble(1.0, -0.0))
+    }
+
+    @Test fun booleansKeepTheirValueAndOrder() {
+        assertTrue(Probe.andNot(true, false))
+        assertFalse(Probe.andNot(false, true))
+        assertFalse(Probe.andNot(true, true))
+        assertFalse(Probe.andNot(false, false))
+    }
+
+    @Test fun passesEveryScalarBetweenSlices() {
+        val text = byteArrayOf(-1, 2, 3)
+        fun call(negate: Boolean, half: Boolean, out: ByteArray) = Probe.everyScalar(
+            negate, -5_000_000_000_000, text, 4_000_000_000u, out, -100, 200u, 0.25f, -30_000, 60_000u, 0.125, half,
+            -2_000_000_000, 1uL shl 40,
+        )
+        val out = ByteArray(2)
+        assertEquals(-3_898_488_342_123.625, call(negate = false, half = false, out))
+        assertContentEquals(byteArrayOf(-1, 2), out)
+        assertEquals(3_898_488_342_123.625, call(negate = true, half = false, out))
+        assertEquals(-3_898_488_342_123.125, call(negate = false, half = true, out))
+        assertFailsWith<ArithmeticException> { call(negate = false, half = false, ByteArray(4)) }
+        assertFailsWith<IllegalArgumentException> { call(negate = false, half = false, text) }
+    }
 }
