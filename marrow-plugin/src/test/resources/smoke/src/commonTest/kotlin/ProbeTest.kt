@@ -85,6 +85,24 @@ class ProbeTest {
         assertEquals(Double.NEGATIVE_INFINITY, Probe.divideDouble(1.0, -0.0))
     }
 
+    /** The functions return an Int, a Long and nothing. */
+    @Test fun trapsNameTheExportTheCodeAndTheReason() {
+        fun trap(call: () -> Unit) = assertFailsWith<ArithmeticException> { call() }.message
+        val values = byteArrayOf(8)
+        val out = ByteArray(1)
+        repeat(2) {
+            assertEquals("Blood runtime trap: code 2 (division_by_zero) in probe_shadow", trap { Probe.shadow(6, 0) })
+            assertEquals(3, Probe.shadow(6, 2))
+            assertEquals("Blood runtime trap: code 2 (division_by_zero) in probe_divide_i64", trap { Probe.divideLong(1, 0) })
+            assertEquals("Blood runtime trap: code 1 (integer_overflow) in probe_divide_i64", trap { Probe.divideLong(Long.MIN_VALUE, -1) })
+            assertEquals(3, Probe.divideLong(6, 2))
+            assertEquals("Blood runtime trap: code 4 (bounds_check) in probe_halve_i8", trap { Probe.halveByte(values, 1, out) })
+            assertEquals("Blood runtime trap: code 9 (assertion_failed) in probe_expect_byte", trap { Probe.expectByte(0u, values, 9u) })
+            Probe.halveByte(values, 0, out)
+            assertContentEquals(byteArrayOf(4), out)
+        }
+    }
+
     @Test fun returnsAShortNextToSlices() {
         val values = shortArrayOf(7, 300, -32768)
         val out = ShortArray(1)

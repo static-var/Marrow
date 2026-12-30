@@ -45,6 +45,7 @@ class ValidationTest {
         val header = """
             extern void probe_halve_i32(const int32_t *values_ptr, size_t values_len, int32_t *out_ptr, size_t out_len);
             extern int32_t probe_rt_last_trap_code(void);
+            extern const char *probe_rt_last_trap_msg(void);
         """.trimIndent()
         fun bind(values: Scalar, out: Scalar) {
             val halve = BoundFunction("probe_halve_i32", "halve", listOf(ReadSlice("values", values), WriteSlice("out", out)))

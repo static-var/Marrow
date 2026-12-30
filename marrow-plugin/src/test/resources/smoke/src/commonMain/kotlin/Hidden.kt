@@ -21,6 +21,7 @@ class LongArray
 class FloatArray
 class DoubleArray
 
+class ByteVar
 class DoubleVar
 class ULongVar
 

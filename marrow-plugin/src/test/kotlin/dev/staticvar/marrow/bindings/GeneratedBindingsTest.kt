@@ -27,7 +27,7 @@ class GeneratedBindingsTest {
     private val javaHome = File(System.getProperty("java.home"))
     private val clang = listOf(
         "clang", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-mmacosx-version-min=15.0",
-        "-I$lib", "-I$javaHome/include", "-I$javaHome/include/darwin",
+        "-I$javaHome/include", "-I$javaHome/include/darwin",
     )
 
     @Test fun callsBloodFromTheJvmAndKotlinNative() {
@@ -37,6 +37,8 @@ class GeneratedBindingsTest {
         prepare(names, File(resource("names").toURI()))
         prepare(hidden, File(resource("hidden").toURI()))
         prepare(taken, File(resource("taken").toURI()))
+        prepare(stdio, File(resource("stdio").toURI()))
+        prepare(string, File(resource("string").toURI()))
         File(resource("smoke").toURI()).copyRecursively(root, overwrite = true)
 
         // JNI does not check the types of a call, so a wrong signature must fail before the first one.
@@ -58,16 +60,18 @@ class GeneratedBindingsTest {
         assertFalse("FATAL ERROR in native method" in output, "-Xcheck:jni reported a problem")
     }
 
-    @Test fun releasesArraysWhenTheJvmCannotOpenOne() {
+    @Test fun handlesFailuresThatTheJvmAndBloodRarelyReport() {
         prepare(probe, File(resource("probe").toURI()))
-        val harness = root.resolve("allocation_failure").absolutePath
-        run(
-            clang + listOf(
-                File(resource("allocation_failure.c").toURI()).path, source(probe), "$lib/libprobe_blood.dylib",
-                "-Wl,-rpath,$lib", "-o", harness,
-            ),
-        )
-        assertEquals("ok\n", run(listOf(harness)))
+        for (name in listOf("allocation_failure", "trap_message")) {
+            val harness = root.resolve(name).absolutePath
+            run(
+                clang + listOf(
+                    File(resource("$name.c").toURI()).path, "-I${headers(probe)}", source(probe), "$lib/libprobe_blood.dylib",
+                    "-Wl,-rpath,$lib", "-o", harness,
+                ),
+            )
+            assertEquals("ok\n", run(listOf(harness)))
+        }
     }
 
     @Test fun cCompilerRejectsAHeaderWithOtherTypes() {
@@ -105,12 +109,15 @@ class GeneratedBindingsTest {
 
     private fun source(spec: BindingSpec) = root.resolve("generated/${spec.library}/c/${spec.jniLibrary}.c").path
 
+    /** Each library has its own directory, because a header may have the name of a system header that other C code includes. */
+    private fun headers(spec: BindingSpec) = root.resolve("headers/${spec.library}")
+
     /** Builds both Blood libraries, generates the bindings from the emitted header and builds the JNI adapter. */
     private fun prepare(spec: BindingSpec, packageSource: File) {
         val source = root.resolve("blood/${spec.library}")
         packageSource.copyRecursively(source, overwrite = true)
         lib.mkdirs()
-        val header = lib.resolve(spec.bloodHeader)
+        val header = headers(spec).apply { mkdirs() }.resolve(spec.bloodHeader)
         val shared = "$lib/lib${spec.bloodLibrary}.dylib"
         for ((emit, output) in listOf("staticlib" to "$lib/${spec.staticLibrary}", "cdylib" to shared)) {
             run(
@@ -122,7 +129,12 @@ class GeneratedBindingsTest {
             )
         }
         generateBindings(spec, header.readText()).writeTo(root.resolve("generated/${spec.library}"))
-        run(clang + listOf("-dynamiclib", source(spec), shared, "-Wl,-rpath,@loader_path", "-o", "$lib/lib${spec.jniLibrary}.dylib"))
+        run(
+            clang + listOf(
+                "-dynamiclib", "-I${headers(spec)}", source(spec), shared,
+                "-Wl,-rpath,@loader_path", "-o", "$lib/lib${spec.jniLibrary}.dylib",
+            ),
+        )
     }
 
     private fun run(command: List<String>, directory: File = root): String {

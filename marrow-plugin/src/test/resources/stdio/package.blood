@@ -1,0 +1,4 @@
+Package {
+    name: "stdio"
+    ffi: Ffi { symbols: ["stdio_*"] }
+}

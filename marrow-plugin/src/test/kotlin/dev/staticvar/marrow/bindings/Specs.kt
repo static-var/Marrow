@@ -124,6 +124,10 @@ val taken = BindingSpec(
     ),
 )
 
+/** The Blood headers of these libraries have the names of system headers. */
+val stdio = divider("stdio")
+val string = divider("string")
+
 /** The binding object has the name of a type in its own signatures. */
 val hidden = BindingSpec(
     "hidden", "hidden", "ULong",
@@ -154,6 +158,9 @@ val hidden = BindingSpec(
         BoundFunction("hidden_echo", "echo", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64, TextOverload.TRANSFORM),
     ),
 )
+
+private fun divider(library: String) =
+    BindingSpec(library, library, "Divider", listOf(binary("${library}_divide", "divide", INT32)))
 
 private fun binary(symbol: String, kotlinName: String, type: Scalar) =
     BoundFunction(symbol, kotlinName, listOf(Value("a", type), Value("b", type)), type)

@@ -7,6 +7,8 @@ import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 
 internal val BindingSpec.trapCode get() = "${runtimePrefix}_last_trap_code"
 internal val BindingSpec.trapCodeDeclaration get() = "extern int32_t $trapCode(void);"
+internal val BindingSpec.trapText get() = "${runtimePrefix}_last_trap_msg"
+internal val BindingSpec.trapTextDeclaration get() = "extern const char *$trapText(void);"
 
 private val Slice.pointer get() = pointerTo(element)
 private val Slice.storagePointer get() = pointerTo(element.storage)
@@ -25,10 +27,12 @@ internal val BoundFunction.declaration: String
     }
 
 /**
- * The names of the C functions that wrap the Blood functions, and of [throwNew], which throws Java exceptions.
- * A Kotlin name starts with a letter, so the extra underscore keeps the packed bridges apart from the other ones.
+ * The names of the C functions that wrap the Blood functions, and of the helpers. [throwNew] and [throwTrap] throw
+ * Java exceptions. A Kotlin name starts with a letter, so the extra underscore keeps the packed bridges and
+ * [trapMessage] apart from the other ones.
  */
-internal class BridgeNames(private val start: String, val throwNew: String) {
+internal class BridgeNames(private val start: String, val throwNew: String, val throwTrap: String) {
+    val trapMessage = "${start}_trap_message"
     fun plain(function: BoundFunction) = "$start${function.kotlinName}"
     fun packed(function: BoundFunction) = "${start}_packed_${function.kotlinName}"
 }
@@ -37,9 +41,11 @@ internal class BridgeNames(private val start: String, val throwNew: String) {
 internal fun bridgeNames(spec: BindingSpec, header: String): BridgeNames {
     val used = Regex("\\w+").findAll(header).map { it.value }.toSet()
     fun candidates(name: String) = generateSequence(name) { "${it}_" }
-    val throwNew = candidates("throw_new").first { it !in used }
-    return candidates("${spec.bridgePrefix}_").map { BridgeNames(it, throwNew) }
-        .first { names -> spec.functions.none { names.plain(it) in used || names.packed(it) in used } }
+    fun unused(name: String) = candidates(name).first { it !in used }
+    val throwNew = unused("throw_new")
+    val throwTrap = unused("throw_trap")
+    return candidates("${spec.bridgePrefix}_").map { BridgeNames(it, throwNew, throwTrap) }
+        .first { names -> names.trapMessage !in used && spec.functions.none { names.plain(it) in used || names.packed(it) in used } }
 }
 
 /**
@@ -54,6 +60,9 @@ internal fun bridgeHeader(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine()
     spec.functions.forEach { appendLine(it.declaration) }
     appendLine(spec.trapCodeDeclaration)
+    appendLine(spec.trapTextDeclaration)
+    appendLine()
+    appendTrapMessage(spec, names)
     for (function in spec.functions) {
         val parameters = function.bridgeParameters + listOfNotNull(function.returns?.let { "${it.c} *_result" })
         val arguments = function.parameters.withIndex().joinToString { (i, parameter) ->
@@ -71,6 +80,22 @@ internal fun bridgeHeader(spec: BindingSpec, names: BridgeNames) = buildString {
         appendLine("    return ${spec.trapCode}();")
         appendLine("}")
     }
+}
+
+/**
+ * Describes the last trap on this thread. Blood writes `trap: <reason> in <function> at <file>`, and only the reason,
+ * such as `division_by_zero`, goes into the message. Any other text leaves the code and the symbol.
+ * The builtins need no system header, whose name the Blood header may have.
+ */
+private fun StringBuilder.appendTrapMessage(spec: BindingSpec, names: BridgeNames) {
+    appendLine("static inline void ${names.trapMessage}(char *_out, const char *_symbol, int32_t _code) {")
+    appendLine("    const char *_text = ${spec.trapText}();")
+    appendLine("    const char *_reason = _text && !__builtin_strncmp(_text, \"trap: \", 6) ? _text + 6 : \"\";")
+    appendLine("    size_t _length = __builtin_strspn(_reason, \"abcdefghijklmnopqrstuvwxyz0123456789_\");")
+    appendLine("    if (_length > 64 || __builtin_strncmp(_reason + _length, \" in \", 4)) _length = 0;")
+    appendLine("    __builtin_snprintf(_out, $TRAP_MESSAGE_BYTES, \"Blood runtime trap: code %d%s%.*s%s in %s\",")
+    appendLine("        _code, _length ? \" (\" : \"\", (int)_length, _reason, _length ? \")\" : \"\", _symbol);")
+    appendLine("}")
 }
 
 private val BoundFunction.bridgeParameters
@@ -116,6 +141,13 @@ internal fun jniSource(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine("    if ((*env)->ExceptionCheck(env)) return;")
     appendLine("    jclass error = (*env)->FindClass(env, type);")
     appendLine("    if (error) (*env)->ThrowNew(env, error, message);")
+    appendLine("}")
+    appendLine()
+    // Inlining this would put the buffer in the stack frame of every call.
+    appendLine("static __attribute__((cold, noinline)) void ${names.throwTrap}(JNIEnv *env, const char *symbol, int32_t code) {")
+    appendLine("    char message[$TRAP_MESSAGE_BYTES];")
+    appendLine("    ${names.trapMessage}(message, symbol, code);")
+    appendLine("    ${names.throwNew}(env, \"java/lang/ArithmeticException\", message);")
     appendLine("}")
     for (function in spec.functions) {
         appendLine()
@@ -201,6 +233,8 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
     function.returns?.let { appendLine("    ${it.c} result = 0;") }
     appendLine("    int32_t trap = 0;")
     appendLine("    ${if (slices.isEmpty()) "" else "if (all_open) "}trap = ${names.plain(function)}(${arguments.joinToString()});")
+    // Other JNI calls can run code that replaces the trap. JNI allows the releases while the exception is pending.
+    appendLine("    if (trap) ${names.throwTrap}(env, \"${function.symbol}\", trap);")
     for ((i, parameter) in slices.reversed()) {
         val mode = if (parameter is WriteSlice) "0" else "JNI_ABORT"
         val release = "Release${parameter.element.storage.kotlin}ArrayElements"
@@ -209,7 +243,6 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
     if (slices.isNotEmpty()) {
         appendLine("    if (!all_open) ${names.throwNew}(env, \"java/lang/OutOfMemoryError\", \"Cannot access array elements\");")
     }
-    appendLine("    if (trap) ${names.throwNew}(env, \"java/lang/ArithmeticException\", \"$TRAP_MESSAGE\");")
     function.returns?.let { appendLine("    return (${it.jni})result;") }
     appendLine("}")
 }

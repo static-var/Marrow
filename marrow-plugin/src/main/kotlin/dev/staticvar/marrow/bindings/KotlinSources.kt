@@ -101,16 +101,23 @@ internal fun nativeKotlin(spec: BindingSpec, names: BridgeNames) = buildString {
 
     appendLine("@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)")
     appendFileHeader(spec)
-    spec.functions.map(::bridge).forEach { appendLine("import ${spec.cinteropPackage}.$it as _$it") }
+    (spec.functions.map(::bridge) + names.trapMessage).forEach { appendLine("import ${spec.cinteropPackage}.$it as _$it") }
     appendLine("import kotlinx.cinterop.*")
     appendTypeImports(
-        spec.signatureTypes + spec.functions.mapNotNull { it.resultInMemory }.map { "kotlinx.cinterop.${it.kotlin}Var" } + "kotlin.ArithmeticException",
+        spec.signatureTypes + spec.functions.mapNotNull { it.resultInMemory }.map { "kotlinx.cinterop.${it.kotlin}Var" } +
+            listOf("kotlin.ArithmeticException", "kotlin.Int", "kotlin.String", "kotlinx.cinterop.ByteVar"),
     )
     appendLine("internal actual object ${spec.objectName} {")
     spec.functions.forEachIndexed { index, function ->
         if (index > 0) appendLine()
         appendNativeFunction(function, "_${bridge(function)}")
     }
+    appendLine()
+    appendLine("    private fun _trapError(_symbol: _String, _code: _Int): _ArithmeticException = memScoped {")
+    appendLine("        val _message = allocArray<_ByteVar>($TRAP_MESSAGE_BYTES)")
+    appendLine("        _${names.trapMessage}(_message, _symbol, _code)")
+    appendLine("        _ArithmeticException(_message.toKString())")
+    appendLine("    }")
     appendLine("}")
 }
 
@@ -152,7 +159,7 @@ private fun StringBuilder.appendNativeFunction(function: BoundFunction, bridge: 
     arguments.forEach { appendLine("$indent    $it,") }
     appendLine("$indent)")
     if (function.returnsPacked) appendLine("${indent}val _trap = (_packed shr 32).toInt()")
-    appendLine("${indent}if (_trap != 0) throw _ArithmeticException(\"$TRAP_MESSAGE\")")
+    appendLine("${indent}if (_trap != 0) throw _trapError(\"${function.symbol}\", _trap)")
     if (function.returns != null) appendLine("${indent}return ${if (inMemory != null) "_result.value" else function.returns.unpacked}")
     scopes.indices.reversed().forEach { depth -> appendLine("${indent(depth)}}") }
     appendLine("    }")

@@ -181,7 +181,8 @@ internal val BoundFunction.exclusivePairs: List<Pair<Int, Int>>
 internal fun BoundFunction.aliasMessage(a: Int, b: Int) =
     "${parameters[a].name} and ${parameters[b].name} must be different arrays"
 
-internal const val TRAP_MESSAGE = "Blood runtime trap"
+/** The size of the C buffer for the description of a trap. A longer description loses its end. */
+internal const val TRAP_MESSAGE_BYTES = 256
 
 internal val kotlinKeywords = setOf(
     "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is", "null",

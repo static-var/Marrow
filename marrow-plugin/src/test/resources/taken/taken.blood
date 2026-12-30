@@ -8,9 +8,16 @@ pub fn remainder(a: u64, b: u64) -> u64 { a % b }
 @export("taken_bridge_divide")
 pub fn unselected() {}
 
+/// The next choice of name for `divide` is free, but this takes the name that the description of a trap would then have.
+@export("taken_bridge___trap_message")
+pub fn unselected_message() {}
+
 /// The C function that throws Java exceptions would have this name, or the next one if this is taken.
 @export("throw_new")
 pub fn unselected_throw() -> i32 { 1 }
 
 @export("throw_new_")
 pub fn unselected_throw_again() -> i32 { 2 }
+
+@export("throw_trap")
+pub fn unselected_throw_trap() -> i32 { 3 }

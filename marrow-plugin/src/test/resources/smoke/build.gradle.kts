@@ -11,7 +11,7 @@ kotlin {
         for (library in libraries) {
             compilations.getByName("main").cinterops.create(library) {
                 definitionFile = file("generated/$library/c/$library.def")
-                includeDirs(file("generated/$library/c"), file("lib"))
+                includeDirs(file("generated/$library/c"), file("headers/$library"))
                 extraOpts("-libraryPath", file("lib").absolutePath)
             }
         }
