@@ -37,12 +37,7 @@ internal fun bridgeHeader(spec: BindingSpec) = buildString {
     spec.functions.forEach { appendLine(it.declaration) }
     appendLine(spec.trapCodeDeclaration)
     for (function in spec.functions) {
-        val parameters = function.parameters.mapIndexed { i, parameter ->
-            when (parameter) {
-                is Value -> "${parameter.type.c} _arg$i"
-                is Slice -> "${parameter.storagePointer}_arg${i}_ptr, size_t _arg${i}_len"
-            }
-        } + listOfNotNull(function.returns?.let { "${it.c} *_result" })
+        val parameters = function.bridgeParameters + listOfNotNull(function.returns?.let { "${it.c} *_result" })
         val arguments = function.parameters.withIndex().joinToString { (i, parameter) ->
             when (parameter) {
                 is Value -> "_arg$i"
@@ -60,12 +55,50 @@ internal fun bridgeHeader(spec: BindingSpec) = buildString {
     }
 }
 
-internal fun cinteropDefinition(spec: BindingSpec) = """
-    package = ${spec.cinteropPackage}
-    headers = ${spec.bridgePrefix}.h
-    headerFilter = ${spec.bridgePrefix}.h
-    staticLibraries = ${spec.staticLibrary}
-""".trimIndent() + "\n"
+private val BoundFunction.bridgeParameters
+    get() = parameters.mapIndexed { i, parameter ->
+        when (parameter) {
+            is Value -> "${parameter.type.c} _arg$i"
+            is Slice -> "${parameter.storagePointer}_arg${i}_ptr, size_t _arg${i}_len"
+        }
+    }
+
+/**
+ * The start of the names of the packed bridges. It gets longer until the header contains none of these names.
+ * The second underscore keeps them apart from the other bridges, because a Kotlin name starts with a letter.
+ */
+internal fun packedPrefix(spec: BindingSpec, header: String): String {
+    val used = Regex("\\w+").findAll(header).map { it.value }.toSet()
+    return generateSequence("${spec.bridgePrefix}__packed_") { "${it}_" }
+        .first { prefix -> spec.functions.none { prefix + it.kotlinName in used } }
+}
+
+internal fun cinteropDefinition(spec: BindingSpec, packedPrefix: String) = buildString {
+    appendLine("package = ${spec.cinteropPackage}")
+    appendLine("headers = ${spec.bridgePrefix}.h")
+    appendLine("headerFilter = ${spec.bridgePrefix}.h")
+    appendLine("staticLibraries = ${spec.staticLibrary}")
+    val packed = spec.functions.filter { it.returnsPacked }
+    if (packed.isNotEmpty()) appendLine("---")
+    packed.forEach { appendPackedBridge(spec, packedPrefix, it) }
+}
+
+/**
+ * Returns the trap code in the high half and the bits of the result in the low half, so that Kotlin/Native
+ * needs no memory for the result.
+ */
+private fun StringBuilder.appendPackedBridge(spec: BindingSpec, packedPrefix: String, function: BoundFunction) {
+    val arguments = function.parameters.mapIndexed { i, parameter ->
+        if (parameter is Value) "_arg$i" else "_arg${i}_ptr, _arg${i}_len"
+    } + "&_result.value"
+    appendLine("static inline uint64_t $packedPrefix${function.kotlinName}(")
+    appendLine("    ${function.bridgeParameters.joinToString().ifEmpty { "void" }}")
+    appendLine(") {")
+    appendLine("    union { uint32_t bits; ${function.returns!!.c} value; } _result = { 0 };")
+    appendLine("    uint32_t _trap = (uint32_t)${spec.bridgePrefix}_${function.kotlinName}(${arguments.joinToString()});")
+    appendLine("    return (uint64_t)_trap << 32 | _result.bits;")
+    appendLine("}")
+}
 
 internal fun jniSource(spec: BindingSpec) = buildString {
     appendLine("#include <jni.h>")

@@ -15,6 +15,10 @@ pub fn shadow(probe_shadow: i32, probe_rt_last_trap_code: i32) -> i32 {
     probe_shadow / probe_rt_last_trap_code
 }
 
+/// Kotlin gives this the name of the C function that wraps `shadow`.
+@export("probe_other")
+pub fn other(a: i32, b: i32) -> u64 { 1337 }
+
 @export("probe_split")
 pub fn split(object: [u8], mut result: [u8], mut trap: [u8]) {
     for i in 0..result.len() { result[i] = object[i] }
@@ -109,6 +113,13 @@ pub fn accumulate(samples: [i16], weights: [f64], gain: f32, mut totals: [i64], 
         levels[i] = (samples[i].to_f64() * weights[i]).to_f32() * gain
     }
     samples.len()
+}
+
+/// Copies the start of `values` to `out` and returns the last value. Traps if there is none.
+@export("probe_last")
+pub fn last(values: [i16], mut out: [i16]) -> i16 {
+    for i in 0..out.len() { out[i] = values[i] }
+    values[values.len() - 1]
 }
 
 /// Signed and unsigned slices that Kotlin stores in the same type of array.

@@ -10,6 +10,7 @@ class HiddenTest {
         val largest: ULong = Hidden.largest()
         assertEquals(ULong.MAX_VALUE, largest)
         assertEquals(-1065.25, Hidden.sum(-1, -2, -3, -4, 5u, 10u, 20u, 1040u, 0.25f, 0.0, true))
+        assertEquals(-0.25f, Hidden.halve(-0.5f))
     }
 
     @Test fun slicesKeepTheirArrayTypes() {

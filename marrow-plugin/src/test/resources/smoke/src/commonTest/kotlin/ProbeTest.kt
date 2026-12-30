@@ -13,6 +13,11 @@ class ProbeTest {
         assertFailsWith<ArithmeticException> { Probe.shadow(6, 0) }
     }
 
+    @Test fun functionsMayHaveTheNamesOfCFunctions() {
+        assertEquals(42, Probe.shadow(84, 2))
+        assertEquals(1337uL, Probe.probe_bridge__packed_shadow(84, 2))
+    }
+
     @Test fun writesTwoOutputs() {
         val first = ByteArray(1)
         val second = ByteArray(2)
@@ -71,11 +76,25 @@ class ProbeTest {
         for (value in floats) assertEquals(value.toBits(), Probe.divideFloat(value, 1f).toBits())
         assertEquals(1f / 3f, Probe.divideFloat(1f, 3f))
         assertEquals(Float.NEGATIVE_INFINITY, Probe.divideFloat(1f, -0f))
+        val negativeNaN = Float.fromBits(0xFFC12345.toInt())
+        assertEquals(negativeNaN.toRawBits(), Probe.divideFloat(negativeNaN, 1f).toRawBits())
 
         val doubles = listOf(0.0, -0.0, Double.MIN_VALUE, -Double.MAX_VALUE, 0.1, Double.NEGATIVE_INFINITY, Double.NaN)
         for (value in doubles) assertEquals(value.toBits(), Probe.divideDouble(value, 1.0).toBits())
         assertEquals(1.0 / 3.0, Probe.divideDouble(1.0, 3.0))
         assertEquals(Double.NEGATIVE_INFINITY, Probe.divideDouble(1.0, -0.0))
+    }
+
+    @Test fun returnsAShortNextToSlices() {
+        val values = shortArrayOf(7, 300, -32768)
+        val out = ShortArray(1)
+        assertEquals(Short.MIN_VALUE, Probe.last(values, 1, out))
+        assertContentEquals(shortArrayOf(300), out)
+        assertFailsWith<ArithmeticException> { Probe.last(values, 3, ShortArray(0)) }
+        assertFailsWith<ArithmeticException> { Probe.last(values, 2, ShortArray(2)) }
+        assertFailsWith<IllegalArgumentException> { Probe.last(values, 4, out) }
+        assertFailsWith<IllegalArgumentException> { Probe.last(values, 0, values) }
+        assertEquals(Short.MIN_VALUE, Probe.last(values, 2, ShortArray(0)))
     }
 
     @Test fun booleansKeepTheirValueAndOrder() {

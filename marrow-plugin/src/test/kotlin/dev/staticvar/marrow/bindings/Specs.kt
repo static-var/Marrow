@@ -43,6 +43,7 @@ val probe = BindingSpec(
             listOf(Value("probe_shadow", INT32), Value("probe_rt_last_trap_code", INT32)),
             INT32,
         ),
+        BoundFunction("probe_other", "probe_bridge__packed_shadow", listOf(Value("a", INT32), Value("b", INT32)), UINT64),
         BoundFunction("probe_split", "split", listOf(ReadSlice("object", UINT8), WriteSlice("result", UINT8), WriteSlice("trap", UINT8))),
         BoundFunction(
             "probe_mixed", "mixed",
@@ -79,6 +80,7 @@ val probe = BindingSpec(
             ),
             UINT64,
         ),
+        BoundFunction("probe_last", "last", listOf(ReadSlice("values", INT16, offset = true), WriteSlice("out", INT16)), INT16),
         BoundFunction(
             "probe_select", "select",
             listOf(ReadSlice("values", INT32), ReadSlice("mask", UINT32), WriteSlice("out", UINT32)),
@@ -127,6 +129,7 @@ val hidden = BindingSpec(
             ),
             DOUBLE,
         ),
+        BoundFunction("hidden_bridge__packed_halve", "halve", listOf(Value("value", FLOAT)), FLOAT),
         BoundFunction(
             "hidden_gather", "gather",
             listOf(

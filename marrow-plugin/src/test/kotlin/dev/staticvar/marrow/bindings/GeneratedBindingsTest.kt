@@ -44,6 +44,7 @@ class GeneratedBindingsTest {
             mapOf(
                 "largest" to "()J",
                 "sum" to "(BSIJBSIJFDZ)D",
+                "halve" to "(F)F",
                 "gather" to "([BI[S[I[J[F[D)V",
                 "expectLength" to "([BJ)V",
                 "echo" to "([B[B)J",

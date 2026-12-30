@@ -95,18 +95,22 @@ private fun externalKotlin(spec: BindingSpec, loadTypes: List<String>, load: Str
     appendLine("}")
 }
 
-internal fun nativeKotlin(spec: BindingSpec) = buildString {
+/** The object can have a function with the name of a bridge, so the bridges have aliases like the types. */
+internal fun nativeKotlin(spec: BindingSpec, packedPrefix: String) = buildString {
+    fun bridge(function: BoundFunction) =
+        (if (function.returnsPacked) packedPrefix else "${spec.bridgePrefix}_") + function.kotlinName
+
     appendLine("@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)")
     appendFileHeader(spec)
-    spec.functions.forEach { appendLine("import ${spec.cinteropPackage}.${spec.bridgePrefix}_${it.kotlinName}") }
+    spec.functions.map(::bridge).forEach { appendLine("import ${spec.cinteropPackage}.$it as _$it") }
     appendLine("import kotlinx.cinterop.*")
     appendTypeImports(
-        spec.signatureTypes + spec.functions.mapNotNull { it.returns }.map { "kotlinx.cinterop.${it.kotlin}Var" } + "kotlin.ArithmeticException",
+        spec.signatureTypes + spec.functions.mapNotNull { it.resultInMemory }.map { "kotlinx.cinterop.${it.kotlin}Var" } + "kotlin.ArithmeticException",
     )
     appendLine("internal actual object ${spec.objectName} {")
     spec.functions.forEachIndexed { index, function ->
         if (index > 0) appendLine()
-        appendNativeFunction(spec, function)
+        appendNativeFunction(function, "_${bridge(function)}")
     }
     appendLine("}")
 }
@@ -119,7 +123,7 @@ private fun StringBuilder.appendFileHeader(spec: BindingSpec) {
 }
 
 /** Local names start with an underscore, which a parameter name in a spec cannot. */
-private fun StringBuilder.appendNativeFunction(spec: BindingSpec, function: BoundFunction) {
+private fun StringBuilder.appendNativeFunction(function: BoundFunction, bridge: String) {
     appendLine("    actual ${function.kotlinSignature} {")
     for ((a, b) in function.exclusivePairs) {
         val (first, second) = function.parameters[a].kotlinName to function.parameters[b].kotlinName
@@ -128,7 +132,8 @@ private fun StringBuilder.appendNativeFunction(spec: BindingSpec, function: Boun
     for (parameter in function.parameters.filter { it.hasOffset }) {
         appendLine("        require(${parameter.offsetName} in 0..${parameter.kotlinName}.size) { \"${parameter.offsetMessage}\" }")
     }
-    val scopes = listOfNotNull("memScoped {".takeIf { function.returns != null }) +
+    val inMemory = function.resultInMemory
+    val scopes = listOfNotNull("memScoped {".takeIf { inMemory != null }) +
         function.slices.map { (i, slice) -> "${slice.kotlinName}.usePinned { _arg$i ->" }
     val arguments = function.parameters.withIndex().flatMap { (i, parameter) ->
         val name = parameter.kotlinName
@@ -138,20 +143,32 @@ private fun StringBuilder.appendNativeFunction(spec: BindingSpec, function: Boun
             parameter.hasOffset -> listOf("if ($offset < $name.size) _arg$i.addressOf($offset) else null", "($name.size - $offset).convert()")
             else -> listOf("if ($name.isEmpty()) null else _arg$i.addressOf(0)", "$name.size.convert()")
         }
-    } + listOfNotNull(function.returns?.let { "_result.ptr" })
+    } + listOfNotNull(inMemory?.let { "_result.ptr" })
 
     fun indent(depth: Int) = "    ".repeat(depth + 2)
     val indent = indent(scopes.size)
     scopes.forEachIndexed { depth, scope -> appendLine("${indent(depth)}$scope") }
-    if (function.returns != null) appendLine("${indent}val _result = alloc<${function.returns.alias}Var>()")
-    appendLine("${indent}val _trap = ${spec.bridgePrefix}_${function.kotlinName}(")
+    if (inMemory != null) appendLine("${indent}val _result = alloc<${inMemory.alias}Var>()")
+    appendLine("${indent}val ${if (function.returnsPacked) "_packed" else "_trap"} = $bridge(")
     arguments.forEach { appendLine("$indent    $it,") }
     appendLine("$indent)")
+    if (function.returnsPacked) appendLine("${indent}val _trap = (_packed shr 32).toInt()")
     appendLine("${indent}if (_trap != 0) throw _ArithmeticException(\"$TRAP_MESSAGE\")")
-    if (function.returns != null) appendLine("${indent}return _result.value")
+    if (function.returns != null) appendLine("${indent}return ${if (inMemory != null) "_result.value" else function.returns.unpacked}")
     scopes.indices.reversed().forEach { depth -> appendLine("${indent(depth)}}") }
     appendLine("    }")
 }
+
+/** The result type if Blood writes the result to memory that Kotlin allocates. */
+private val BoundFunction.resultInMemory get() = returns.takeUnless { returnsPacked }
+
+/** Reads the result from the low bytes of `_packed`. The bytes between a smaller result and the trap code have no meaning. */
+private val Scalar.unpacked
+    get() = when (this) {
+        Scalar.BOOL -> "_packed.toByte() != 0.toByte()"
+        Scalar.FLOAT -> "$alias.fromBits(_packed.toInt())"
+        else -> "_packed.to$kotlin()"
+    }
 
 private val BindingSpec.signatureTypes
     get() = functions.flatMap { function ->

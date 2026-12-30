@@ -10,6 +10,10 @@ pub fn sum(a: i8, b: i16, c: i32, d: i64, e: u8, f: u16, g: u32, h: u64, x: f32,
     if negate { 0.0 - total } else { total }
 }
 
+/// The symbol is also the name of the C function that wraps `halve`.
+@export("hidden_bridge__packed_halve")
+pub fn halve(value: f32) -> f32 { value / 2.0 }
+
 /// Writes the first element of each input.
 @export("hidden_gather")
 pub fn gather(bytes: [u8], shorts: [i16], ints: [i32], longs: [i64], floats: [f32], mut doubles: [f64]) {

@@ -8,6 +8,10 @@ pub fn copy(kotlin: [u8], mut out: [u8]) -> u64 {
 @export("names_negate")
 pub fn negate(value: i32) -> i32 { 0 - value }
 
+/// No spec selects this export, but the header declares it. It has the name of the C function that wraps `ByteArray`.
+@export("names_bridge__packed_ByteArray")
+pub fn unselected() {}
+
 /// Traps unless the first byte is `expected`.
 @export("names_expect_first")
 pub fn expect_first(text: [u8], expected: u8) {

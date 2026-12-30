@@ -153,6 +153,13 @@ internal val Scalar.storage
         else -> this
     }
 
+/** Whether Kotlin/Native receives the result and the trap code in one 64-bit value. */
+internal val BoundFunction.returnsPacked
+    get() = when (returns) {
+        null, Scalar.INT64, Scalar.UINT64, Scalar.DOUBLE -> false
+        else -> true
+    }
+
 private val Parameter?.isWholeText get() = this is Parameter.ReadSlice && element == Scalar.UINT8 && !offset
 internal val Parameter.hasOffset get() = this is Parameter.ReadSlice && offset
 internal val Parameter.offsetName get() = "${name}Offset"
