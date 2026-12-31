@@ -7,6 +7,8 @@ plugins {
 marrow {
     library = "words"
     kotlinPackage = "dev.staticvar.marrow.samples.words"
+    // The public API of this module is the object Words.
+    objectName = "Bindings"
     // The unmodified Blood 0.0.26 C host example, with its license.
     source = rootProject.layout.projectDirectory.dir("marrow-plugin/src/test/resources/words")
     // Its header does not describe the callback.

@@ -9,6 +9,8 @@ group = "dev.staticvar"
 marrow {
     library = "marrow"
     kotlinPackage = "dev.staticvar.marrow"
+    // The public API of this module is the object Marrow.
+    objectName = "Bindings"
     source = layout.projectDirectory.dir("native")
     function("marrow_grayscale") { offset("rgb") }
 }
