@@ -11,7 +11,8 @@
 
 Every selected stage runs for both releases, even after a failure. The exit code is 1 if a stage failed.
 Needs an Apple silicon Mac with a booted iPhone simulator, the Android SDK, and Docker with x86-64 emulation.
-The stages plugin and web also need wasm-ld from LLD 23 or later, on the PATH or at the full path in BLOOD_WASM_LD.
+The stages plugin and web also need wasm-ld from LLD, on the PATH or at the full path in BLOOD_WASM_LD.
+This wasm-ld must be compatible with the Clang that Blood uses. LLD 23.1.8 was tested, but it is not a minimum.
 """
 import argparse
 import os
@@ -170,7 +171,6 @@ def linux(run):
 
 
 def web(run):
-    """Runs the tests of samples/web in Node.js, as Kotlin/JS and as Kotlin/Wasm."""
     tests = ("jsNodeTest", "wasmJsNodeTest")
     modules = (WEB / "probe", WEB / "words")
     reports = [module / "build/test-results" / test for module in modules for test in tests]

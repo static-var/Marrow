@@ -21,17 +21,13 @@ internal object GeneratedDirectories {
     /** The JNI source, the header that both adapters share, and the cinterop definition. */
     const val C = "c"
 
-    /** Kotlin for a Kotlin/JS source set. */
     const val JS = "js"
 
-    /** Kotlin for a Kotlin/Wasm source set that runs in a JavaScript host. */
     const val WASM_JS = "wasmJs"
 }
 
-/** Generates the Kotlin code that all targets share. */
 internal fun commonBindings(spec: BindingSpec) = GeneratedFile("${GeneratedDirectories.COMMON}/${spec.kotlinFile}", commonKotlin(spec))
 
-/** Generates the Kotlin code for the js and wasmJs targets. Both contain [wasm], the module that Blood builds for the web. */
 internal fun webBindings(spec: BindingSpec, wasm: ByteArray) = listOf(
     GeneratedFile("${GeneratedDirectories.JS}/${spec.kotlinFile}", webKotlin(spec, wasm, wasmJs = false)),
     GeneratedFile("${GeneratedDirectories.WASM_JS}/${spec.kotlinFile}", webKotlin(spec, wasm, wasmJs = true)),

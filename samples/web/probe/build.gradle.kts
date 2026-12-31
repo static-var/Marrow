@@ -10,7 +10,6 @@ marrow {
     kotlinPackage = "probe"
     source = layout.projectDirectory.dir("$fixtures/probe")
 
-    // The names, offsets and text overloads that the shared tests call.
     val types = mapOf(
         "i8" to "Byte", "i16" to "Short", "i32" to "Int", "i64" to "Long",
         "u8" to "UByte", "u16" to "UShort", "u32" to "UInt", "u64" to "ULong",

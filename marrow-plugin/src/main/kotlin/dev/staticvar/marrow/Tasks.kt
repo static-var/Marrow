@@ -276,13 +276,11 @@ abstract class BindingTask : MarrowTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val header: RegularFileProperty
 
-    /** The target of [header]. */
     @get:Input
     abstract val headerTarget: Property<BloodTarget>
 
     internal fun request() = BindingRequest(library.get(), kotlinPackage.get(), objectName.get(), settings.get(), excluded.get())
 
-    /** The functions that the shared bindings call. */
     internal fun sharedSpec() = request().resolve(header.get().asFile.readText(), headerTarget.get().isWeb)
 }
 

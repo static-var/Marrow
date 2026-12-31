@@ -345,7 +345,7 @@ private fun packageForAndroid(project: Project, marrow: MarrowExtension, package
     }
 }
 
-/** The path in `BLOOD_WASM_LD`, or else the first `wasm-ld` on the `PATH`. Like Blood, this ignores an empty variable. */
+/** Like Blood, this ignores an empty variable. */
 private fun ProviderFactory.wasmLinker(): Provider<String> = environmentVariable("BLOOD_WASM_LD").filter(String::isNotEmpty)
     .orElse(environmentVariable("PATH").map { path -> path.split(':').map { "$it/wasm-ld" }.firstOrNull { File(it).canExecute() } })
 
@@ -374,7 +374,6 @@ private class MarrowTasks(
         outputDirectory.set(output.map { it.dir("generated") })
     }
 
-    /** The js and wasmJs targets share this task and one Blood module. */
     val generateWeb: TaskProvider<GenerateWebBindings> by lazy {
         val module = blood(BloodTarget.WEB).flatMap { it.wasm }
         val check = check(BloodTarget.WEB)

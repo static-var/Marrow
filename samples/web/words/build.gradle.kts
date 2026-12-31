@@ -3,7 +3,6 @@ plugins {
     id("dev.staticvar.marrow")
 }
 
-// The words sample on the web. Unlike the probe, its Blood code allocates memory.
 marrow {
     library = "words"
     kotlinPackage = "dev.staticvar.marrow.samples.words"

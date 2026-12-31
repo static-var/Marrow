@@ -78,7 +78,6 @@ jobs:
         run: |
           ./gradlew -p samples/audio jvmTest macosArm64Test --continue
 
-      # Blood writes LLVM 23 bitcode for the web. The LLVM on the runner is too old to link it.
       - name: Install the linker for the web targets
         run: |
           brew install lld

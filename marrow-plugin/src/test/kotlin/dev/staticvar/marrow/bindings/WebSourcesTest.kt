@@ -8,7 +8,6 @@ import kotlin.test.assertFailsWith
 class WebSourcesTest {
     private val targets = listOf(false, true)
 
-    /** Kotlin requires an actual declaration for each expected one, with the same types. */
     @Test fun implementsTheCommonDeclarations() {
         for (spec in listOf(marrow, words, probe, names, critical, taken, hidden)) {
             val expected = commonKotlin(spec).lines().filter { it.startsWith("    fun ") }.map { it.trim() }

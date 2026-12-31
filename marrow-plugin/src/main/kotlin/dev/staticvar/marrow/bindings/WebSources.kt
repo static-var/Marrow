@@ -5,10 +5,8 @@ import dev.staticvar.marrow.bindings.Parameter.Value
 import dev.staticvar.marrow.bindings.Parameter.WriteSlice
 
 /**
- * The binding object for Kotlin/Wasm in a JavaScript environment if [wasmJs] is true, otherwise for Kotlin/JS.
- *
  * The source contains [wasm], the Blood library for `wasm32-unknown-unknown`. A consumer has no file to serve, and the first
- * call can start the library without waiting. Both targets make the same calls. [WebInterop] has the differences.
+ * call can start the library without waiting.
  */
 internal fun webKotlin(spec: BindingSpec, wasm: ByteArray, wasmJs: Boolean): String {
     require(!wasm.hasImports()) {
@@ -21,7 +19,6 @@ internal fun webKotlin(spec: BindingSpec, wasm: ByteArray, wasmJs: Boolean): Str
         appendLine()
         appendLine("package ${spec.kotlinPackage}")
         appendLine()
-        // As for the other targets, a declaration of the consumer can hide every name that has no alias.
         (spec.signatureTypes + imports + interop.imports).distinct().sorted()
             .forEach { appendLine("import $it as _${it.substringAfterLast('.')}") }
         appendLine()
@@ -42,11 +39,8 @@ internal fun webKotlin(spec: BindingSpec, wasm: ByteArray, wasmJs: Boolean): Str
 }
 
 /**
- * A call takes the instance of the library and puts it back only if it succeeds. Blood does not support calls after a trap,
- * so the next call starts a new instance. The old one takes its memory with it, also the values that Blood keeps in
- * `std.hot` for a handle.
- *
- * Local names start with an underscore, which a parameter name in a spec cannot.
+ * Blood does not support calls after a trap, so the next call starts a new instance. The old one takes its memory with it,
+ * also the values that Blood keeps in `std.hot` for a handle.
  */
 private fun StringBuilder.appendFunction(function: BoundFunction, interop: WebInterop) {
     appendLine("    actual ${function.kotlinSignature} {")
@@ -111,7 +105,7 @@ private val trapReasons = listOf(
 )
 
 /**
- * Starts the library and reports its traps. A failure without a trap code, such as a stack overflow, becomes an `Error`.
+ * A failure without a trap code, such as a stack overflow, becomes an `Error`.
  *
  * The library is hexadecimal text. After compression it is smaller than Base64, and audio worklets have no `atob`.
  */
@@ -166,7 +160,6 @@ private val allocationSource = """
     }
 """
 
-/** What the two compilers do differently. */
 private interface WebInterop {
     val optIns: List<String>
     val imports: List<String>
@@ -176,10 +169,6 @@ private interface WebInterop {
     fun encodeLong(value: String): String
     fun decodeLong(value: String): String
 
-    /**
-     * Declares `_copyIn` and `_copyOut` for arrays with elements of the types in [storages]. `_copyIn` returns a pointer to
-     * the elements from an offset, or 0 if there are none. [encodeLong] and [decodeLong] need the source for [longs].
-     */
     fun sources(storages: List<Scalar>, longs: Boolean): List<String>
 }
 
@@ -327,7 +316,6 @@ private object WasmJsInterop : WebInterop {
     }
 }
 
-/** The type in a call of JavaScript. Boolean and all integers up to 32 bits are Int. */
 private fun WebInterop.javaScriptType(type: Scalar) = when (type) {
     Scalar.INT64, Scalar.UINT64 -> longType
     Scalar.FLOAT, Scalar.DOUBLE -> "_${type.kotlin}"
@@ -380,7 +368,6 @@ private val BoundFunction.kotlinSignature
     get() = "fun $kotlinName(${parameters.flatMap { it.kotlinArguments }.joinToString { (name, type) -> "$name: _$type" }})" +
         returns?.let { ": _${it.kotlin}" }.orEmpty()
 
-/** The name and the type of each Kotlin argument. */
 private val Parameter.kotlinArguments
     get() = when (this) {
         is Value -> listOf(kotlinName to type.kotlin)

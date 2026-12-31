@@ -870,7 +870,6 @@ class MarrowPluginTest {
         replaceTargets("    android {\n        namespace = \"consumer\"\n        compileSdk = 36\n        minSdk = 28\n    }\n")
     }
 
-    /** Also removes the task that runs the JAR. */
     private fun replaceTargets(targets: String) {
         buildScript.edit("    jvm()\n    macosArm64()\n    linuxX64()\n    linuxArm64()\n", targets)
         buildScript.writeText(buildScript.readText().substringBefore("val jvmMain"))
