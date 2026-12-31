@@ -28,6 +28,8 @@ class ULongVar
 class ArithmeticException
 class System
 annotation class JvmName(val name: kotlin.String)
+class Suppress
+class OptIn
 
 private fun wrongCall(): Nothing = throw kotlin.AssertionError("The bindings called a function of the consumer")
 

@@ -25,7 +25,7 @@ internal fun commonKotlin(spec: BindingSpec) = buildString {
 /**
  * The binding object, or a consumer's declaration in its package, hides a default import or a star import of the same name.
  * JNI does not notice the wrong type. A spec name cannot start with an underscore, so the object never hides these aliases.
- * The generated code uses an alias for every Kotlin or Java name that is not a member.
+ * The generated code uses an alias for every Kotlin or Java name that is not a member. File annotations have qualified names.
  */
 private fun StringBuilder.appendImports(names: List<String>) {
     names.distinct().sorted().forEach { appendLine("import $it as _${it.substringAfterLast('.')}") }
@@ -108,7 +108,7 @@ private fun externalKotlin(spec: BindingSpec, loadImports: List<String>, load: S
 internal fun nativeKotlin(spec: BindingSpec, names: BridgeNames) = buildString {
     fun bridge(function: BoundFunction) = if (function.returnsPacked) names.packed(function) else names.plain(function)
 
-    appendLine("@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)")
+    appendLine("@file:kotlin.OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)")
     appendFileHeader(spec)
     (spec.functions.map(::bridge) + names.trapMessage).forEach { appendLine("import ${spec.cinteropPackage}.$it as _$it") }
     appendImports(
@@ -132,7 +132,7 @@ internal fun nativeKotlin(spec: BindingSpec, names: BridgeNames) = buildString {
 }
 
 private fun StringBuilder.appendFileHeader(spec: BindingSpec) {
-    appendLine("@file:Suppress(\"EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING\")")
+    appendLine("@file:kotlin.Suppress(\"EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING\")")
     appendLine()
     appendLine("package ${spec.kotlinPackage}")
     appendLine()
