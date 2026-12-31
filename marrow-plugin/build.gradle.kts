@@ -7,7 +7,7 @@ plugins {
     id("com.gradle.plugin-publish") version "2.1.1"
 }
 
-val marrowVersion = "0.2.1"
+val marrowVersion = "0.3.0"
 val bloodVersion = providers.gradleProperty("marrow.bloodVersion").get()
 val bloodReleases = fileTree("releases") { include("*.properties") }.associateBy { it.nameWithoutExtension }
 val bloodRelease = requireNotNull(bloodReleases[bloodVersion]) {

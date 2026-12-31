@@ -118,7 +118,7 @@ pub fn grayscale(rgb: [u8], mut gray: [u8]) {
 
 fun grayscale(rgb: ByteArray): ByteArray {
     val gray = ByteArray(rgb.size / 3)
-    <mark>Bindings.grayscale</mark>(rgb, gray)
+    <mark>Marrow.grayscale</mark>(rgb, gray)
     return gray
 }
 </code></pre></div>
@@ -126,8 +126,8 @@ fun grayscale(rgb: ByteArray): ByteArray {
   </div>
   <div class="joint columns">
     <p><strong><code>@export</code> makes a function available to Kotlin.</strong> Marrow finds every export when you build. You do not list the functions in Gradle, and you write no JNI or cinterop code.</p>
-    <p><strong>The exported symbol sets the Kotlin name.</strong> Marrow removes the library name and uses lower camel case, so <code>marrow_grayscale</code> becomes <code>Bindings.grayscale</code>. <a href="/docs/#naming">See how the names map</a></p>
-    <p><strong><code>Bindings</code> is <code>internal</code>.</strong> Other modules call your own public functions, such as the one in <code>Filter.kt</code>. To pass only part of an array, <a href="/docs/#offsets">use an offset</a>.</p>
+    <p><strong>Your names set the Kotlin call.</strong> This example has <code>library = "marrow"</code>, so the generated object is <code>Marrow</code>. The symbol <code>marrow_grayscale</code> becomes <code>grayscale</code>. Together they give <code>Marrow.grayscale(rgb, gray)</code>. A library named <code>image_processor</code> gives <code>ImageProcessor</code>. <a href="/docs/#naming">See how the names map</a></p>
+    <p><strong>The generated object is <code>internal</code>.</strong> Other modules call your own public functions, such as the one in <code>Filter.kt</code>. To pass only part of an array, <a href="/docs/#offsets">use an offset</a>.</p>
   </div>
 </section>
 
@@ -136,8 +136,8 @@ fun grayscale(rgb: ByteArray): ByteArray {
     <h2 id="setup-title">Add Marrow to your module</h2>
     <p>This version is a developer preview. You need an Apple silicon Mac with macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your own copy of Blood.</p>
     <p>Gradle downloads the plugin from the <a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a>. Your dependency repositories must include <code>mavenCentral()</code>.</p>
-    <div class="code plugin"><pre tabindex="0" aria-label="Plugin line"><code data-copy="plugin line">id("dev.staticvar.marrow") version <span class="nowrap">"0.0.28-0.2.1"</span></code></pre></div>
-    <p><a href="/docs/#quickstart">Follow the quick start</a><br><a href="/docs/#troubleshooting">Fix a build problem</a><br><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change names, use text, or exclude exports</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-manual-bindings">Upgrade from manual bindings</a></p>
+    <div class="code plugin"><pre tabindex="0" aria-label="Plugin line"><code data-copy="plugin line">id("dev.staticvar.marrow") version <span class="nowrap">"0.0.28-0.3.0"</span></code></pre></div>
+    <p><a href="/docs/#quickstart">Follow the quick start</a><br><a href="/docs/#troubleshooting">Fix a build problem</a><br><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change names, use text, or exclude exports</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-marrow-02">Upgrade from Marrow 0.2</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-manual-bindings">Upgrade from manual bindings</a></p>
   </div>
   <ol>
     <li>
@@ -145,7 +145,7 @@ fun grayscale(rgb: ByteArray): ByteArray {
       <p>This is the full build file for the grayscale example.</p>
       <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" aria-label="build.gradle.kts"><code data-copy="build.gradle.kts">plugins {
     kotlin("multiplatform") version "2.5.0"
-    id("dev.staticvar.marrow") version "0.0.28-0.2.1"
+    id("dev.staticvar.marrow") version "0.0.28-0.3.0"
 }
 
 marrow {
@@ -161,7 +161,7 @@ kotlin {
     </li>
     <li>
       <h3>Put the Blood files in your module</h3>
-      <p>Marrow looks for <code>package.blood</code> in the <code>blood</code> directory. You can choose the names of the other <code>.blood</code> files. The <code>library</code> value must match the <code>name</code> in <code>package.blood</code>.</p>
+      <p>Marrow looks for <code>package.blood</code> in the <code>blood</code> directory. You can choose the names of the other <code>.blood</code> files. The <code>library</code> value must match the <code>name</code> in <code>package.blood</code>. The <code>library</code> value also sets the name of the generated object.</p>
       <div class="code"><pre tabindex="0" aria-label="Files in the module"><code>your-module/
 ├── build.gradle.kts
 ├── blood/
@@ -176,7 +176,7 @@ kotlin {
 
 <section class="version" aria-labelledby="version-title">
   <h2 id="version-title">Each plugin version uses one Blood release</h2>
-  <p class="number"><span>0.0.28<small>Blood release</small></span><span>-0.2.1<small>Marrow release</small></span></p>
+  <p class="number"><span>0.0.28<small>Blood release</small></span><span>-0.3.0<small>Marrow release</small></span></p>
   <div class="columns">
     <p>The generated code depends on the header and runtime of that Blood release. To change the Blood version, change the plugin version.</p>
     <p>Marrow downloads the official archive and checks its SHA-256 digest. If your package, its workspace, or <code>BLOOD_TOOLCHAIN</code> asks for a different release, the build stops.</p>
@@ -282,7 +282,7 @@ kotlin {
   <div class="limits">
     <h2 id="next-title">Know these limits before you start</h2>
     <dl>
-      <div><dt>Functions return one scalar or nothing</dt><dd>Pass numbers, Booleans, number arrays, and UTF-8 text. To get an array back, pass one for Blood to fill. Marrow does not support structs, callbacks, or async functions. Each module can bind one Blood package.</dd></div>
+      <div><dt>Functions return one scalar or nothing</dt><dd>Pass numbers, Booleans, number arrays, and UTF-8 text. To get an array back, pass one for Blood to fill. Marrow does not support structs, callbacks, or async functions. Each module can bind one Blood package, with many files and exports. An app can combine several modules.</dd></div>
       <div><dt>Unsupported exports stop the build</dt><dd>The error shows the line to add, such as <code>exclude("words_each")</code>. The build also stops if you set an option for a function that does not exist.</dd></div>
       <div><dt>Traps become exceptions</dt><dd>A trap is a Blood runtime error, such as a division by zero. Marrow throws <code>ArithmeticException</code>. A trap can leak memory, and some traps end the whole process. Check input before the call.</dd></div>
       <div><dt>Arrays must stay separate</dt><dd>If you pass the same array as input and output, Marrow throws <code>IllegalArgumentException</code>. Do not use an array on another thread until the call returns.</dd></div>

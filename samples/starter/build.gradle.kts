@@ -1,6 +1,6 @@
 plugins {
     kotlin("multiplatform") version "2.5.0"
-    id("dev.staticvar.marrow") version "0.0.28-0.2.1"
+    id("dev.staticvar.marrow") version "0.0.28-0.3.0"
 }
 
 marrow {

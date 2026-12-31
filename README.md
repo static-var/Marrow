@@ -5,7 +5,7 @@ Marrow is a Gradle plugin that lets you call [Blood](https://github.com/anomalyc
 It works with Android, iOS, macOS, Linux, and the JVM on macOS. Builds need an Apple silicon Mac. The [Marrow docs](https://marrow.staticvar.dev/docs/) have a [quick start](https://marrow.staticvar.dev/docs/#quickstart) and help with [build problems](https://marrow.staticvar.dev/docs/#troubleshooting).
 
 > [!WARNING]
-> Marrow `0.0.28-0.2.1` is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
+> Marrow `0.0.28-0.3.0` is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
 
 ## Add Marrow to your project
 
@@ -46,7 +46,7 @@ your-module/
    ```kotlin
    plugins {
        kotlin("multiplatform") version "2.5.0"
-       id("dev.staticvar.marrow") version "0.0.28-0.2.1"
+       id("dev.staticvar.marrow") version "0.0.28-0.3.0"
    }
 
    marrow {
@@ -60,12 +60,12 @@ your-module/
    }
    ```
 
-4. Call the generated `Bindings` object from `src/commonMain/kotlin/Temperature.kt`.
+4. Call the generated `Starter` object from `src/commonMain/kotlin/Temperature.kt`.
 
    ```kotlin
    package com.example.starter
 
-   fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(celsius)
+   fun celsiusToFahrenheit(celsius: Double): Double = Starter.celsiusToFahrenheit(celsius)
    ```
 
 Marrow finds the exported functions each time you build. When you add, change, or remove a supported export, you do not need to edit `build.gradle.kts`.
@@ -79,12 +79,28 @@ Gradle downloads [`dev.staticvar.marrow`](https://plugins.gradle.org/plugin/dev.
 | `blood/package.blood` | Describes the Blood package. The file must have this name. |
 | `blood/temperature.blood` | Contains Blood code. You choose the file name, and it does not affect the Kotlin name. |
 | `name: "starter"` and `library = "starter"` | Name the Blood package. The two values must match. |
+| `Starter` | The generated object. Its name is the `library` name in PascalCase, unless you set `objectName`. |
 | `symbols: ["starter_*"]` | Lists the C symbols that the package can use. The `*` covers every symbol that starts with `starter_`. |
 | `namespace starter` | Groups names inside Blood code. It does not set the Kotlin package. |
 | `@export("starter_celsius_to_fahrenheit")` | Exports the function under this symbol. Marrow binds only exported functions. |
-| `kotlinPackage` | Sets the Kotlin package of `Bindings`. It does not need to match the library name. |
-| `Bindings.celsiusToFahrenheit` | The generated function. Marrow removes `starter_` from the symbol and uses lower camel case. |
-| `celsiusToFahrenheit` in `Temperature.kt` | Your public function. `Bindings` is `internal`, so other modules call this function instead. |
+| `kotlinPackage` | Sets the Kotlin package of `Starter`. It does not need to match the library name. |
+| `Starter.celsiusToFahrenheit` | The generated function. Marrow removes `starter_` from the start of the symbol and uses lower camel case. |
+| `celsiusToFahrenheit` in `Temperature.kt` | Your public function. `Starter` is `internal`, so other modules call this function instead. |
+
+One module binds one Blood package. The package can have many `.blood` files and many exports, and they all become functions of the same object. An app can combine several modules that each bind a package.
+
+### Export with or without the library name
+
+The library name at the start of a symbol is optional. With `library = "image_processor"`, the generated object is `ImageProcessor`. Each of these exports gives the same Kotlin call.
+
+| Export | `symbols` in `package.blood` | Kotlin call |
+|---|---|---|
+| `@export("image_processor_apply_blur")` | `["image_processor_*"]` | `ImageProcessor.applyBlur` |
+| `@export("apply_blur")` | `["apply_blur"]` | `ImageProcessor.applyBlur` |
+
+Marrow removes the exact text `image_processor_` once from the start of the symbol. If the symbol does not start with that text, Marrow converts the full symbol.
+
+The `symbols` list must allow the symbol that you use. In the starter, `starter_*` alone does not allow `apply_blur`. If you export both symbols, list both and set `kotlinName` for one of them. If an app combines several Blood packages, start each symbol with its library name, because two packages cannot export the same symbol.
 
 The docs explain [each file](https://marrow.staticvar.dev/docs/#files) and [the naming rules](https://marrow.staticvar.dev/docs/#naming) in more detail.
 
@@ -130,7 +146,7 @@ marrow {
 }
 ```
 
-You can then make these calls from the `com.example.words` package.
+With this block, you can make these calls from the `com.example.words` package. Without the `objectName` line, the object is `Words`.
 
 ```kotlin
 val count: ULong = WordsBindings.countWords("one two") // 2
@@ -142,10 +158,10 @@ val tidy: String = WordsBindings.tidy("  one   two ") // "one two"
 |---|---|
 | `library` | Required. The name in `package.blood`. Start with a lowercase letter and use only lowercase letters, digits, and underscores. Use a different name for each Blood package in one app. |
 | `kotlinPackage` | Required. The Kotlin package of the generated object. |
-| `objectName` | The name of the generated object. The default is `Bindings`. |
+| `objectName` | The name of the generated object. The default is the `library` name in PascalCase, so `image_processor` becomes `ImageProcessor`. |
 | `source` | The directory that contains `package.blood`. The default is `blood`. |
 | `exclude("symbol")` | Leaves out an export. You can pass more than one symbol. |
-| `kotlinName` | Replaces the default function name. |
+| `kotlinName` | Replaces the default function name, which is the symbol in lower camel case without the library name in front. |
 | `offset("parameter")` | Lets Kotlin pass part of an array that Blood only reads. An `Int` parameter, such as `textOffset`, follows the array. Blood receives the elements from that index to the end of the array. |
 | `textInput()` | Adds an overload that takes a `String`. The function must have one array parameter, a `[u8]` that Blood only reads. |
 | `textTransform()` | Adds an overload that takes and returns a `String`. The Blood function must have the form `([u8], mut [u8]) -> u64` and return the output length in bytes. |
@@ -160,7 +176,7 @@ The text overloads are extension functions. If you call one from another Kotlin 
 
 - **Marrow cannot bind an export.** The error shows the declaration and the `exclude` line to add.
 - **A `function` entry does not match.** The package does not export the symbol, or an option does not fit the function. Update the entry when you rename or remove an export.
-- **Two exports get the same Kotlin name.** Set `kotlinName` for one of them.
+- **Two exports get the same Kotlin name.** For example, `image_processor_apply_blur` and `apply_blur` both become `applyBlur`. Set `kotlinName` for one of them.
 - **The Kotlin name is a Kotlin keyword.** Set `kotlinName`. For example, `starter_when` cannot become `when`.
 - **An export differs between targets.** All targets share one Kotlin object. Export the same function for every target or exclude its symbol.
 
@@ -214,13 +230,28 @@ Your Blood code can call a C library that the system does not link by default, s
 
 The `macos` value also applies to `macosArm64()`, and the `common` value applies to every target. For this reason, one Blood package cannot link an extra C library for both `jvm()` and `macosArm64()`. It also cannot link one for both Android and a Kotlin/Native target.
 
+## Upgrade from Marrow 0.2
+
+Marrow 0.3.0 changes the default name of the generated object. In 0.2, the default was `Bindings`. It is now the `library` name in PascalCase, so `library = "starter"` gives `Starter`. The function names do not change.
+
+If you already set `objectName`, change only the version. Otherwise, calls to `Bindings` stop compiling after the upgrade. Choose one of these fixes.
+
+- **Update the callers.** Replace `Bindings` with the new object name in your Kotlin code and imports.
+- **Keep the old name.** Set `objectName` in the `marrow` block. Also do this if the same Kotlin package already has a class or object with the new name.
+
+  ```kotlin
+  marrow {
+      objectName = "Bindings"
+  }
+  ```
+
 ## Upgrade from manual bindings
 
-Marrow 0.1.0 needed a `BindingSpec` with one `BoundFunction` for each function. Since version 0.2.0, Marrow reads the functions from the C header that Blood writes. If you already use 0.2.0, change only the version.
+Marrow 0.1.0 needed a `BindingSpec` with one `BoundFunction` for each function. Since version 0.2.0, Marrow reads the functions from the C header that Blood writes. If you already use 0.2, follow [the steps for that version](#upgrade-from-marrow-02).
 
-1. Set the version of `dev.staticvar.marrow` to `0.0.28-0.2.1`. If you use `dev.staticvar.marrow.host-test`, set the same version there.
+1. Set the version of `dev.staticvar.marrow` to `0.0.28-0.3.0`. If you use `dev.staticvar.marrow.host-test`, set the same version there.
 2. Set `library` and `kotlinPackage` in the `marrow` block to the values from your `BindingSpec`.
-3. If your object name is not `Bindings`, set `objectName`. If your package is not in `blood`, keep your `source` line.
+3. Set `objectName` to the object name from your `BindingSpec`. You can leave it out if that name is the `library` name in PascalCase. If your package is not in `blood`, keep your `source` line.
 4. For each function that uses an option in this table, add a `function("symbol") { }` block.
 
    | In `BindingSpec` | In the `function` block |
@@ -279,7 +310,7 @@ The script prints the median, range, and ratio for each size. It saves one CSV f
 
 ## Compatibility
 
-Version `0.0.28-0.2.1` is the developer preview of Marrow 0.2.1 for Blood 0.0.28. Each plugin version uses only one Blood release, because the generated code depends on its header and runtime. To change the Blood version, change the plugin version.
+Version `0.0.28-0.3.0` is the developer preview of Marrow 0.3.0 for Blood 0.0.28. Each plugin version uses only one Blood release, because the generated code depends on its header and runtime. To change the Blood version, change the plugin version.
 
 Marrow downloads the official Blood archive, checks its SHA-256 digest, and keeps it in your Gradle user home. It does not change a Blood version that you installed yourself. If your package, its workspace, or the `BLOOD_TOOLCHAIN` variable asks for a different release, the build stops.
 
@@ -308,7 +339,7 @@ Marrow is tested with Gradle 9.9.3, Kotlin 2.5.0, and Android Gradle Plugin 9.5.
 | `[T]` and `mut [T]` with a number type | The array with the same width, such as `ByteArray` for `[u8]` |
 | `[u8]` with UTF-8 text | `String`, if you use `textInput()` or `textTransform()` |
 
-Functions return one scalar or nothing. To get an array back, pass one for Blood to fill. Marrow does not support structs, callbacks, async functions, `f16`, or Boolean arrays. Each module can bind one Blood package.
+Functions return one scalar or nothing. To get an array back, pass one for Blood to fill. Marrow does not support structs, callbacks, async functions, `f16`, or Boolean arrays.
 
 ## Limits to plan for
 
@@ -326,7 +357,7 @@ Functions return one scalar or nothing. To get an array back, pass one for Blood
 Android host tests run on the Mac, so they need the macOS version of your Blood library. A module that applies `dev.staticvar.marrow` already has it. If an Android module depends on that module but has no Blood package of its own, add [`dev.staticvar.marrow.host-test`](https://plugins.gradle.org/plugin/dev.staticvar.marrow.host-test) to its `plugins` block.
 
 ```kotlin
-id("dev.staticvar.marrow.host-test") version "0.0.28-0.2.1"
+id("dev.staticvar.marrow.host-test") version "0.0.28-0.3.0"
 ```
 
 Use the same version for both Marrow plugins.
@@ -336,7 +367,7 @@ This works for project dependencies in the same Gradle build. A published AAR do
 ## More examples
 
 - [Words](samples/words) passes Kotlin strings to Blood and builds for every target in the table.
-- [Grayscale filter](native/filter.blood) reads and writes byte arrays. Its [Kotlin API](src/commonMain/kotlin/Marrow.kt) checks the array sizes before each call.
+- [Grayscale filter](native/filter.blood) reads and writes byte arrays. Its [Kotlin API](src/commonMain/kotlin/Marrow.kt) checks the array sizes before each call. That API is an object named `Marrow`, so [the build](build.gradle.kts) sets `objectName = "Bindings"` to give the generated object a different name.
 
 ## License
 
