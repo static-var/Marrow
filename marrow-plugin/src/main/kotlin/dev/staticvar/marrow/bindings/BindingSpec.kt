@@ -19,6 +19,9 @@ internal interface LibraryNames {
     /** `System.loadLibrary` name of the compiled JNI adapter. */
     val jniLibrary get() = "${library}_jni"
 
+    /** File name of the WebAssembly module that the Kotlin code for the web embeds. */
+    val wasmModule get() = "$library.wasm"
+
     val bloodDylib get() = "lib$bloodLibrary.dylib"
     val jniDylib get() = "lib$jniLibrary.dylib"
 }

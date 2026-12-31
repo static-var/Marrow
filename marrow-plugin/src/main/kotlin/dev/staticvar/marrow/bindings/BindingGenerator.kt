@@ -20,10 +20,25 @@ internal object GeneratedDirectories {
 
     /** The JNI source, the header that both adapters share, and the cinterop definition. */
     const val C = "c"
+
+    /** Kotlin for a Kotlin/JS source set. */
+    const val JS = "js"
+
+    /** Kotlin for a Kotlin/Wasm source set that runs in a JavaScript host. */
+    const val WASM_JS = "wasmJs"
 }
 
+/** Generates the Kotlin code that all targets share. */
+internal fun commonBindings(spec: BindingSpec) = GeneratedFile("${GeneratedDirectories.COMMON}/${spec.kotlinFile}", commonKotlin(spec))
+
+/** Generates the Kotlin code for the js and wasmJs targets. Both contain [wasm], the module that Blood builds for the web. */
+internal fun webBindings(spec: BindingSpec, wasm: ByteArray) = listOf(
+    GeneratedFile("${GeneratedDirectories.JS}/${spec.kotlinFile}", webKotlin(spec, wasm, wasmJs = false)),
+    GeneratedFile("${GeneratedDirectories.WASM_JS}/${spec.kotlinFile}", webKotlin(spec, wasm, wasmJs = true)),
+)
+
 /**
- * Generates the bindings for [spec].
+ * Generates the bindings for [spec], without those of [webBindings].
  *
  * [header] is the text that `blood build --emit-header` wrote for the library.
  * Throws [IllegalArgumentException] if it does not declare every selected function exactly as specified.
@@ -32,17 +47,18 @@ internal object GeneratedDirectories {
 internal fun generateBindings(spec: BindingSpec, header: String, excluded: Set<String> = emptySet()): List<GeneratedFile> {
     checkDeclarations(spec, header)
     val names = bridgeNames(spec, header, excluded)
-    val kotlinFile = "${spec.kotlinPackage.replace('.', '/')}/${spec.objectName}.kt"
     return listOf(
-        GeneratedFile("${GeneratedDirectories.COMMON}/$kotlinFile", commonKotlin(spec)),
-        GeneratedFile("${GeneratedDirectories.JNI}/$kotlinFile", jniKotlin(spec)),
-        GeneratedFile("${GeneratedDirectories.JVM}/$kotlinFile", jvmKotlin(spec)),
-        GeneratedFile("${GeneratedDirectories.NATIVE}/$kotlinFile", nativeKotlin(spec, names)),
+        commonBindings(spec),
+        GeneratedFile("${GeneratedDirectories.JNI}/${spec.kotlinFile}", jniKotlin(spec)),
+        GeneratedFile("${GeneratedDirectories.JVM}/${spec.kotlinFile}", jvmKotlin(spec)),
+        GeneratedFile("${GeneratedDirectories.NATIVE}/${spec.kotlinFile}", nativeKotlin(spec, names)),
         GeneratedFile("${GeneratedDirectories.C}/${spec.bridgePrefix}.h", bridgeHeader(spec, names)),
         GeneratedFile("${GeneratedDirectories.C}/${spec.jniLibrary}.c", jniSource(spec, names)),
         GeneratedFile("${GeneratedDirectories.C}/${spec.library}.def", cinteropDefinition(spec, names)),
     )
 }
+
+private val BindingSpec.kotlinFile get() = "${kotlinPackage.replace('.', '/')}/$objectName.kt"
 
 /** Writes the files. It does not remove files from an earlier spec. */
 internal fun List<GeneratedFile>.writeTo(directory: File) = forEach {

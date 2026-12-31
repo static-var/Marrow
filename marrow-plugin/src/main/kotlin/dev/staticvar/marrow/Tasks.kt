@@ -6,8 +6,10 @@ import dev.staticvar.marrow.bindings.ExportSettings
 import dev.staticvar.marrow.bindings.GeneratedDirectories
 import dev.staticvar.marrow.bindings.checkDistinctExports
 import dev.staticvar.marrow.bindings.checkSameExports
+import dev.staticvar.marrow.bindings.commonBindings
 import dev.staticvar.marrow.bindings.generateBindings
 import dev.staticvar.marrow.bindings.resolve
+import dev.staticvar.marrow.bindings.webBindings
 import dev.staticvar.marrow.bindings.writeTo
 import java.io.File
 import java.nio.file.Files
@@ -65,7 +67,7 @@ abstract class MarrowTask : DefaultTask() {
 @DisableCachingByDefault(because = "Blood has its own cache")
 abstract class BuildBlood : MarrowTask() {
     @get:Input
-    abstract val target: Property<NativeTarget>
+    abstract val target: Property<BloodTarget>
 
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -135,6 +137,17 @@ abstract class BuildBlood : MarrowTask() {
     @get:Optional
     abstract val konanHome: Property<String>
 
+    /** The path of `wasm-ld`. Only the web target uses it. */
+    @get:Input
+    @get:Optional
+    abstract val wasmLinker: Property<String>
+
+    /** The file at [wasmLinker], if there is one. An update of LLVM changes the file and not its path. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    @get:Optional
+    val wasmLinkerFile: Provider<File> get() = wasmLinker.map { File(it).takeIf(File::isFile) }
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -148,6 +161,10 @@ abstract class BuildBlood : MarrowTask() {
     @get:Internal
     val header: Provider<RegularFile> get() = outputDirectory.file(library.map { BloodLibrary(it).bloodHeader })
 
+    /** The WebAssembly module. Only the web target has one. */
+    @get:Internal
+    val wasm: Provider<RegularFile> get() = outputDirectory.file(library.map { BloodLibrary(it).wasmModule })
+
     init {
         outputs.upToDateWhen { (it as BuildBlood).hasCurrentDependencies() }
     }
@@ -160,8 +177,9 @@ abstract class BuildBlood : MarrowTask() {
     @TaskAction
     fun build() {
         val distribution = Release.distributionFor(System.getProperty("os.name"), System.getProperty("os.arch"))
-        // Fails before a download if the NDK is missing.
+        // Fails before a download if the NDK or the linker for the web is missing.
         ndk.orNull?.let(::androidCompiler)
+        val web = if (target.get().isWeb) webEnvironment() else emptyMap()
         val toolchain = BloodInstaller(
             processes,
             distribution,
@@ -186,8 +204,9 @@ abstract class BuildBlood : MarrowTask() {
             if (target.get().isMacos) environment("MACOSX_DEPLOYMENT_TARGET", MACOS_VERSION)
             ndk.orNull?.let { environment("ANDROID_NDK_HOME", it) }
             environment(linux)
+            environment(web)
         }
-        if (target.get() == NativeTarget.JVM) {
+        if (target.get() == BloodTarget.JVM) {
             processes.exec { commandLine("install_name_tool", "-id", "@rpath/${file.name}", file) }
             processes.exec { commandLine("codesign", "--force", "--sign", "-", file) }
         }
@@ -205,6 +224,15 @@ abstract class BuildBlood : MarrowTask() {
         }
         // Blood requires AVX2 or LSE by default. Kotlin/Native binaries run on any x86-64 or ARMv8 CPU.
         return mapOf("BLOOD_LLVM_BIN" to bin, "BLOOD_CPU" to "generic")
+    }
+
+    private fun webEnvironment(): Map<String, File> {
+        val linker = wasmLinkerFile.orNull?.takeIf(File::canExecute) ?: throw GradleException(
+            "Marrow needs wasm-ld for the js and wasmJs targets, but " +
+                (wasmLinker.orNull?.let { "BLOOD_WASM_LD is '$it', which is not an executable file. " } ?: "it is not on the PATH. ") +
+                "Install it with: brew install lld. Or set the environment variable BLOOD_WASM_LD to the full path of a wasm-ld.",
+        )
+        return mapOf("BLOOD_WASM_LD" to linker)
     }
 
     private fun kotlinNativeLlvm(): String {
@@ -248,7 +276,14 @@ abstract class BindingTask : MarrowTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val header: RegularFileProperty
 
+    /** The target of [header]. */
+    @get:Input
+    abstract val headerTarget: Property<BloodTarget>
+
     internal fun request() = BindingRequest(library.get(), kotlinPackage.get(), objectName.get(), settings.get(), excluded.get())
+
+    /** The functions that the shared bindings call. */
+    internal fun sharedSpec() = request().resolve(header.get().asFile.readText(), headerTarget.get().isWeb)
 }
 
 /**
@@ -257,7 +292,10 @@ abstract class BindingTask : MarrowTask() {
  */
 @DisableCachingByDefault(because = "Not worth caching")
 abstract class CheckBindings : BindingTask() {
-    /** The headers of all packages in the module for the target. */
+    @get:Input
+    abstract val target: Property<BloodTarget>
+
+    /** The headers of all packages in the module for [target]. */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val targetHeaders: ConfigurableFileCollection
@@ -271,13 +309,13 @@ abstract class CheckBindings : BindingTask() {
     fun check() {
         val request = request()
         val headers = targetHeaders.associate { it.nameWithoutExtension to it.readText() }
-        request.checkSameExports(header.get().asFile.readText(), headers.getValue(request.library))
+        sharedSpec().checkSameExports(request.resolve(headers.getValue(request.library), target.get().isWeb))
         request.checkDistinctExports(headers)
     }
 }
 
 /**
- * Generates the Kotlin and C sources that all targets share.
+ * Generates the Kotlin and C sources that all targets share. A module with only web targets gets only [common].
  *
  * Each directory is a separate output because the Android plugin reads `baselineProfiles` next to a source directory.
  */
@@ -314,8 +352,43 @@ abstract class GenerateBindings : BindingTask() {
     fun generate() {
         val output = outputDirectory.get().asFile
         empty(output)
-        val header = header.get().asFile.readText()
-        generateBindings(request().resolve(header), header, excluded.get()).writeTo(output)
+        val spec = sharedSpec()
+        val files = if (headerTarget.get().isWeb) {
+            listOf(commonBindings(spec))
+        } else {
+            generateBindings(spec, header.get().asFile.readText(), excluded.get())
+        }
+        files.writeTo(output)
+    }
+}
+
+/** Generates the Kotlin sources for the js and wasmJs targets. Both contain the Blood module. */
+@DisableCachingByDefault(because = "Not worth caching")
+abstract class GenerateWebBindings : BindingTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val wasm: RegularFileProperty
+
+    /** The parent of [js] and [wasmJs]. */
+    @get:Internal
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val js: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val wasmJs: DirectoryProperty
+
+    init {
+        js.set(outputDirectory.dir(GeneratedDirectories.JS))
+        wasmJs.set(outputDirectory.dir(GeneratedDirectories.WASM_JS))
+    }
+
+    @TaskAction
+    fun generate() {
+        val output = outputDirectory.get().asFile
+        empty(output)
+        webBindings(sharedSpec(), wasm.get().asFile.readBytes()).writeTo(output)
     }
 }
 
@@ -327,7 +400,7 @@ abstract class LinkJni : MarrowTask() {
     abstract val kotlinPackage: Property<String>
 
     @get:Input
-    abstract val target: Property<NativeTarget>
+    abstract val target: Property<BloodTarget>
 
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -347,7 +420,7 @@ abstract class LinkJni : MarrowTask() {
     @get:Optional
     val jdkHeaders: Provider<File>
         get() = providers.systemProperty("java.home").map { current ->
-            if (target.get() == NativeTarget.ANDROID) return@map null
+            if (target.get() == BloodTarget.ANDROID) return@map null
             jniHeaders(jdkHome.orNull?.asFile, File(current)) { objects.newInstance<JniHeaders>().detect() }
         }
 
@@ -369,7 +442,7 @@ abstract class LinkJni : MarrowTask() {
     val libraries: Provider<Directory> get() = outputDirectory.dir(kotlinPackage.map(::layout))
 
     private fun layout(kotlinPackage: String) =
-        if (target.get() == NativeTarget.ANDROID) "arm64-v8a" else kotlinPackage.replace('.', '/')
+        if (target.get() == BloodTarget.ANDROID) "arm64-v8a" else kotlinPackage.replace('.', '/')
 
     @TaskAction
     fun link() {
@@ -381,7 +454,7 @@ abstract class LinkJni : MarrowTask() {
 
         val adapter: String
         val compiler: List<String>
-        if (target.get() == NativeTarget.ANDROID) {
+        if (target.get() == BloodTarget.ANDROID) {
             adapter = "lib${names.jniLibrary}.so"
             compiler = listOf(
                 androidCompiler(ndk.get()).path,

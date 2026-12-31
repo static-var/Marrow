@@ -16,6 +16,7 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
+import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.kotlin.dsl.create
@@ -29,6 +30,8 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeCompilation
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import org.jetbrains.kotlin.gradle.targets.js.KotlinWasmTargetType
+import org.jetbrains.kotlin.gradle.targets.js.dsl.KotlinWasmTargetDsl
 import org.jetbrains.kotlin.gradle.targets.native.internal.KotlinNativeDownloadTask
 import org.jetbrains.kotlin.konan.target.KonanTarget
 
@@ -187,7 +190,7 @@ abstract class MarrowFunction {
      * with more bytes uses the ordinary array access. There is no default, because the time per byte depends on the function.
      *
      * The results, the exceptions and the content of the arrays are the same as without this setting. It applies to the macOS
-     * JVM library, which Android host tests also use. Android devices and Kotlin/Native do not change.
+     * JVM library, which Android host tests also use. Android devices, Kotlin/Native and the web do not change.
      */
     fun jvmCritical(maxBytes: Int) {
         require(maxBytes > 0) { "jvmCritical needs a positive maxBytes, not $maxBytes" }
@@ -266,7 +269,7 @@ private fun KotlinTarget.bind(project: Project, packages: List<MarrowTasks>) {
         KotlinPlatformType.jvm -> main {
             for (tasks in packages) {
                 defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.jvm })
-                defaultSourceSet.resources.srcDir(tasks.jni(NativeTarget.JVM).flatMap { it.outputDirectory })
+                defaultSourceSet.resources.srcDir(tasks.jni(BloodTarget.JVM).flatMap { it.outputDirectory })
             }
         }
         KotlinPlatformType.androidJvm -> {
@@ -276,13 +279,17 @@ private fun KotlinTarget.bind(project: Project, packages: List<MarrowTasks>) {
             project.configurations.named { it == runtimeElementsConfigurationName }.configureEach { shareHostLibraries(libraries) }
         }
         KotlinPlatformType.native -> bindNative(this as KotlinNativeTarget, project, packages)
+        KotlinPlatformType.js -> main { for (tasks in packages) defaultSourceSet.kotlin.srcDir(tasks.generateWeb.flatMap { it.js }) }
+        KotlinPlatformType.wasm if (this as KotlinWasmTargetDsl).wasmTargetType == KotlinWasmTargetType.JS -> main {
+            for (tasks in packages) defaultSourceSet.kotlin.srcDir(tasks.generateWeb.flatMap { it.wasmJs })
+        }
         else -> unsupported(this)
     }
 }
 
 private fun unsupported(target: KotlinTarget): Nothing = throw GradleException(
     "Marrow does not support the Kotlin target '${target.name}'. " +
-        "Use jvm, macosArm64, iosArm64, iosSimulatorArm64, linuxX64, linuxArm64 or the Android library target.",
+        "Use jvm, macosArm64, iosArm64, iosSimulatorArm64, linuxX64, linuxArm64, js, wasmJs or the Android library target.",
 )
 
 private fun KotlinTarget.main(configure: KotlinCompilation<*>.() -> Unit) =
@@ -290,11 +297,11 @@ private fun KotlinTarget.main(configure: KotlinCompilation<*>.() -> Unit) =
 
 private fun bindNative(target: KotlinNativeTarget, project: Project, packages: List<MarrowTasks>) {
     val nativeTarget = when (target.konanTarget) {
-        KonanTarget.MACOS_ARM64 -> NativeTarget.MACOS
-        KonanTarget.IOS_ARM64 -> NativeTarget.IOS
-        KonanTarget.IOS_SIMULATOR_ARM64 -> NativeTarget.IOS_SIMULATOR
-        KonanTarget.LINUX_X64 -> NativeTarget.LINUX_X64
-        KonanTarget.LINUX_ARM64 -> NativeTarget.LINUX_ARM64
+        KonanTarget.MACOS_ARM64 -> BloodTarget.MACOS
+        KonanTarget.IOS_ARM64 -> BloodTarget.IOS
+        KonanTarget.IOS_SIMULATOR_ARM64 -> BloodTarget.IOS_SIMULATOR
+        KonanTarget.LINUX_X64 -> BloodTarget.LINUX_X64
+        KonanTarget.LINUX_ARM64 -> BloodTarget.LINUX_ARM64
         else -> unsupported(target)
     }
     if (target.konanTarget.family.isAppleFamily) {
@@ -331,12 +338,16 @@ private fun packageForAndroid(project: Project, marrow: MarrowExtension, package
         if (variant.minSdk.apiLevel < ANDROID_API) throw GradleException("Marrow needs minSdk $ANDROID_API or later")
         val jniLibs = checkNotNull(variant.sources.jniLibs)
         for (tasks in packages) {
-            jniLibs.addGeneratedSourceDirectory(tasks.jni(NativeTarget.ANDROID)) { it.outputDirectory }
+            jniLibs.addGeneratedSourceDirectory(tasks.jni(BloodTarget.ANDROID)) { it.outputDirectory }
             // MarrowHostTestPlugin gives these libraries to the tests.
-            if (variant.hostTests.isNotEmpty()) tasks.jni(NativeTarget.JVM)
+            if (variant.hostTests.isNotEmpty()) tasks.jni(BloodTarget.JVM)
         }
     }
 }
+
+/** The path in `BLOOD_WASM_LD`, or else the first `wasm-ld` on the `PATH`. Like Blood, this ignores an empty variable. */
+private fun ProviderFactory.wasmLinker(): Provider<String> = environmentVariable("BLOOD_WASM_LD").filter(String::isNotEmpty)
+    .orElse(environmentVariable("PATH").map { path -> path.split(':').map { "$it/wasm-ld" }.firstOrNull { File(it).canExecute() } })
 
 /** The tasks for one Blood package. Registers a task when the first target asks for it. */
 private class MarrowTasks(
@@ -352,10 +363,10 @@ private class MarrowTasks(
     buildPath: String = "marrow",
 ) {
     /** The targets that this module builds for its own use. The first one supplies the header. */
-    private val ownTargets = sortedSetOf<NativeTarget>()
-    private val blood = mutableMapOf<NativeTarget, TaskProvider<BuildBlood>>()
-    private val checks = mutableMapOf<NativeTarget, TaskProvider<CheckBindings>>()
-    private val jni = mutableMapOf<NativeTarget, TaskProvider<LinkJni>>()
+    private val ownTargets = sortedSetOf<BloodTarget>()
+    private val blood = mutableMapOf<BloodTarget, TaskProvider<BuildBlood>>()
+    private val checks = mutableMapOf<BloodTarget, TaskProvider<CheckBindings>>()
+    private val jni = mutableMapOf<BloodTarget, TaskProvider<LinkJni>>()
     private val output = project.layout.buildDirectory.dir(buildPath)
 
     val generate: TaskProvider<GenerateBindings> = project.tasks.register<GenerateBindings>("generateMarrowBindings$taskSuffix") {
@@ -363,27 +374,40 @@ private class MarrowTasks(
         outputDirectory.set(output.map { it.dir("generated") })
     }
 
+    /** The js and wasmJs targets share this task and one Blood module. */
+    val generateWeb: TaskProvider<GenerateWebBindings> by lazy {
+        val module = blood(BloodTarget.WEB).flatMap { it.wasm }
+        val check = check(BloodTarget.WEB)
+        project.tasks.register<GenerateWebBindings>("generateMarrowWebBindings$taskSuffix") {
+            dependsOn(check)
+            readExports()
+            wasm.set(module)
+            outputDirectory.set(output.map { it.dir("web") })
+        }
+    }
+
     /** The check of the target that supplies the header. */
     val sharedCheck: TaskProvider<CheckBindings> get() = checks.getValue(ownTargets.first())
 
     /** The macOS libraries for the host tests of other modules. An Android build of this module does not need them. */
-    val sharedJni: TaskProvider<LinkJni> get() = linkJni(NativeTarget.JVM)
+    val sharedJni: TaskProvider<LinkJni> get() = linkJni(BloodTarget.JVM)
 
-    fun blood(target: NativeTarget): TaskProvider<BuildBlood> {
+    fun blood(target: BloodTarget): TaskProvider<BuildBlood> {
         ownTargets.add(target)
         return buildBlood(target)
     }
 
-    fun jni(target: NativeTarget): TaskProvider<LinkJni> {
+    fun jni(target: BloodTarget): TaskProvider<LinkJni> {
         ownTargets.add(target)
         return linkJni(target)
     }
 
     /** Every task that uses the Blood library of a target depends on this task. */
-    fun check(target: NativeTarget): TaskProvider<CheckBindings> = checks.getOrPut(target) {
+    fun check(target: BloodTarget): TaskProvider<CheckBindings> = checks.getOrPut(target) {
         val bloodTasks = packages.map { it.buildBlood(target) }
         project.tasks.register<CheckBindings>("checkMarrowBindings$taskSuffix${target.taskSuffix}") {
             readExports()
+            this.target.set(target)
             targetHeaders.from(bloodTasks.map { task -> task.flatMap { it.header } })
         }
     }
@@ -395,9 +419,10 @@ private class MarrowTasks(
         settings.set(project.provider { this@MarrowTasks.settings.settings })
         excluded.set(project.provider { this@MarrowTasks.settings.excluded })
         header.set(project.provider { blood.getValue(ownTargets.first()) }.flatMap { it }.flatMap { it.header })
+        headerTarget.set(project.provider { ownTargets.first() })
     }
 
-    private fun buildBlood(target: NativeTarget) = blood.getOrPut(target) {
+    private fun buildBlood(target: BloodTarget) = blood.getOrPut(target) {
         project.tasks.register<BuildBlood>("buildBlood$taskSuffix${target.taskSuffix}") {
             library.set(this@MarrowTasks.library)
             source.set(this@MarrowTasks.source)
@@ -412,7 +437,8 @@ private class MarrowTasks(
             bloodSettings.set(project.providers.environmentVariablesPrefixedBy("BLOOD_").map(::userSettings))
             requestedToolchain.set(project.providers.environmentVariable("BLOOD_TOOLCHAIN"))
             this.target.set(target)
-            if (target == NativeTarget.ANDROID) ndk.set(marrow.ndk)
+            if (target == BloodTarget.ANDROID) ndk.set(marrow.ndk)
+            if (target.isWeb) wasmLinker.set(project.providers.wasmLinker())
             if (target.isLinux) {
                 val kotlinNative = project.tasks.named<KotlinNativeDownloadTask>("downloadKotlinNativeDistribution")
                 llvmBin.set(marrow.llvmBin.map { it.asFile.path })
@@ -425,7 +451,7 @@ private class MarrowTasks(
         }
     }
 
-    private fun linkJni(target: NativeTarget) = jni.getOrPut(target) {
+    private fun linkJni(target: BloodTarget) = jni.getOrPut(target) {
         val bloodTask = buildBlood(target)
         val check = check(target)
         project.tasks.register<LinkJni>("linkJni$taskSuffix${target.taskSuffix}") {
@@ -435,7 +461,7 @@ private class MarrowTasks(
             this.target.set(target)
             blood.set(bloodTask.flatMap { it.outputDirectory })
             sources.set(generate.flatMap { it.c })
-            if (target == NativeTarget.ANDROID) {
+            if (target == BloodTarget.ANDROID) {
                 ndk.set(marrow.ndk)
             } else {
                 jdkHome.set(marrow.jdkHome)

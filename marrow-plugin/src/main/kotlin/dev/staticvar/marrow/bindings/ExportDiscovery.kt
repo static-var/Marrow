@@ -36,12 +36,13 @@ internal data class ExportSettings(
 
 /**
  * Reads the exports from [header], the text that `blood build --emit-header` wrote for the library.
+ * With [web], it is the header of the WebAssembly module, which does not declare the Blood runtime.
  *
  * Throws [IllegalArgumentException] with every export that needs a decision. It never leaves out an export silently.
  * The functions are in the order of their symbols, so equal specs mean that two targets have the same exports.
  */
-internal fun BindingRequest.resolve(header: String): BindingSpec {
-    val exports = readExports(header)
+internal fun BindingRequest.resolve(header: String, web: Boolean = false): BindingSpec {
+    val exports = if (web) readDeclarations(header) else readExports(header)
     val symbols = exports.map { it.symbol }.toSet()
     val problems = (settings.keys - symbols).map { "$it: this symbol has settings, but the Blood header does not export it" }.toMutableList()
     val functions = exports.filter { it.symbol !in excluded }.sortedBy { it.symbol }.mapNotNull { export ->
@@ -57,12 +58,12 @@ internal fun BindingRequest.resolve(header: String): BindingSpec {
 }
 
 /**
- * Fails unless [other], the header of another target, has the functions of [canonical]. All targets share the Kotlin code
- * and the C declarations that Marrow generates from [canonical].
+ * Fails unless [other], the exports of another target, has the functions of this spec. All targets share the Kotlin code
+ * and the C declarations that Marrow generates from this spec.
  */
-internal fun BindingRequest.checkSameExports(canonical: String, other: String) {
-    val expected = resolve(canonical).declarations
-    val found = resolve(other).declarations
+internal fun BindingSpec.checkSameExports(other: BindingSpec) {
+    val expected = declarations
+    val found = other.declarations
     val problems = (expected.keys + found.keys).sorted().filter { expected[it] != found[it] }.map {
         "  $it\n    shared bindings: ${expected[it] ?: "no such export"}\n    this target:     ${found[it] ?: "no such export"}"
     }

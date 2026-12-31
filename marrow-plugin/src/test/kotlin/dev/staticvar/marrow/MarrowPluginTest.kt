@@ -33,6 +33,11 @@ private val root = File(System.getProperty("consumer.dir")).apply {
     toPath().deleteRecursively()
 }
 
+private val wasmLinker by lazy {
+    System.getenv("BLOOD_WASM_LD") ?: System.getenv("PATH").split(':').map { "$it/wasm-ld" }.firstOrNull { File(it).canExecute() }
+        ?: error("The tests of the web targets need wasm-ld. Install it with: brew install lld")
+}
+
 /** Applies the published plugin by its exact version in a project that has nothing else from this repository. Requires an Apple silicon Mac. */
 class MarrowPluginTest {
     private val buildScript = root.resolve("build.gradle.kts")
@@ -48,7 +53,7 @@ class MarrowPluginTest {
     private var bloodVersion = Release.bloodVersion
 
     @BeforeTest fun restoreConsumer() {
-        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan", "jdk", "client", "app", "umbrella")) root.resolve(path).toPath().deleteRecursively()
+        for (path in listOf("build", "src", "blood", "std", "linked", "libs", "remote", "konan", "jdk", "client", "app", "umbrella", "tools", "kotlin-js-store")) root.resolve(path).toPath().deleteRecursively()
         workspace.delete()
         lockFile.delete()
         File(resource("consumer").toURI()).copyRecursively(root, overwrite = true)
@@ -472,6 +477,20 @@ class MarrowPluginTest {
         assertEquals(TaskOutcome.FAILED, gradle(*linux).buildAndFail().outcome("checkMarrowBindingsLinuxX64"))
     }
 
+    @Test fun stopsBeforeAWebTargetWithOtherExports() {
+        addWebTargets()
+        root.resolve("blood/probe.blood").appendText("\n@target(os: \"wasm\")\n@export(\"probe_only_web\")\npub fn only_web() {}\n")
+        val drift = gradle("compileKotlinJs").buildAndFail()
+        assertEquals(TaskOutcome.FAILED, drift.outcome("checkMarrowBindingsWeb"))
+        assertContains(
+            drift.output,
+            "probe_only_web\n    shared bindings: no such export\n    this target:     extern void probe_only_web(void);\n",
+        )
+
+        buildScript.edit("marrow {\n", "marrow {\n    exclude(\"probe_only_web\")\n")
+        assertEquals(TaskOutcome.SUCCESS, gradle("compileKotlinJs").build().outcome("compileKotlinJs"))
+    }
+
     @Test fun needsTheLibraryAndTheKotlinPackage() {
         for ((line, name) in listOf("    library = \"probe\"\n" to "library", "    kotlinPackage = \"consumer.raw\"\n" to "kotlinPackage")) {
             buildScript.edit(line, "")
@@ -701,6 +720,72 @@ class MarrowPluginTest {
         }
     }
 
+    @Test fun testsOnTheWebAndThenHasNothingToDo() {
+        addWebTargets()
+        val tests = listOf("jsNodeTest", "wasmJsNodeTest")
+        val run = arrayOf(*tests.toTypedArray(), "--continue", "--configuration-cache")
+        gradle(*run).build()
+
+        val again = gradle(*run).build()
+        assertContains(again.output, "Reusing configuration cache.")
+        for (task in tests + listOf("buildBloodWeb", "checkMarrowBindingsWeb", "generateMarrowWebBindings")) {
+            assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(task), task)
+        }
+
+        root.resolve("blood/probe.blood").edit("probe_shadow / probe_rt_last_trap_code", "probe_shadow - probe_rt_last_trap_code")
+        val changed = gradle(*run).buildAndFail()
+        for (test in tests) assertEquals(TaskOutcome.FAILED, changed.outcome(test), test)
+    }
+
+    @Test fun bindsEveryPackageForWebTargetsWithOtherNames() {
+        writeSiblingPackages()
+        replaceTargets("    js(\"browser\") { nodejs() }\n    wasmJs(\"wasmWasi\") { nodejs() }\n")
+        environment = mapOf("BLOOD_WASM_LD" to wasmLinker)
+        val run = arrayOf("generateMarrowBindings", "browserNodeTest", "wasmWasiNodeTest", "--configuration-cache")
+        val tasks = gradle(*run).build().tasks.map { it.path }
+        assertEquals(listOf(":buildBloodAudioDecoderWeb", ":buildBloodAudioInputWeb"), tasks.filter { "buildBlood" in it }.sorted())
+
+        val again = gradle(*run).build()
+        assertContains(again.output, "Reusing configuration cache.")
+        for (test in listOf("browserNodeTest", "wasmWasiNodeTest")) assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(test), test)
+    }
+
+    @Test fun needsTheWasmLinkerOnlyForWebTargets() {
+        addWebTargets()
+        val build = arrayOf("buildBloodWeb", "--configuration-cache")
+        val tools = root.resolve("tools")
+        fun writeLinker(name: String) = tools.resolve(name).apply {
+            parentFile.mkdirs()
+            appendText("#!/bin/sh\nexec '$wasmLinker' \"$@\"\n")
+            setExecutable(true)
+        }
+        fun select(variable: String) {
+            environment = mapOf("PATH" to "$tools:/usr/bin:/bin", "BLOOD_WASM_LD" to variable)
+        }
+
+        select("")
+        assertEquals(null, gradle("jvmJar", "compileKotlinMacosArm64").build().outcome("buildBloodWeb"))
+        val missing = gradle(*build).buildAndFail().output
+        assertContains(missing, "Marrow needs wasm-ld for the js and wasmJs targets, but it is not on the PATH")
+        assertContains(missing, "brew install lld")
+        for (invalid in listOf("/missing/wasm-ld", "/usr/bin")) {
+            select(invalid)
+            val output = gradle(*build).buildAndFail().output
+            assertContains(output, "Reusing configuration cache.")
+            assertContains(output, "BLOOD_WASM_LD is '$invalid', which is not an executable file")
+        }
+
+        fun outcome() = gradle(*build).build().outcome("buildBloodWeb")
+        select("")
+        writeLinker("wasm-ld")
+        assertEquals(TaskOutcome.SUCCESS, outcome())
+        assertEquals(TaskOutcome.UP_TO_DATE, outcome())
+        writeLinker("wasm-ld")
+        assertEquals(TaskOutcome.SUCCESS, outcome())
+        select(writeLinker("other-ld").path)
+        assertEquals(TaskOutcome.SUCCESS, outcome())
+    }
+
     @Test fun frameworkOfAnotherModuleHasTheMinimumThatBloodNeeds() {
         File(resource("umbrella").toURI()).copyRecursively(root.resolve("umbrella"))
         root.resolve("settings.gradle.kts").appendText("include(\":umbrella\")\n")
@@ -719,8 +804,12 @@ class MarrowPluginTest {
     }
 
     @Test fun rejectsAnUnsupportedTarget() {
-        buildScript.edit("    macosArm64()\n", "    macosArm64()\n    mingwX64()\n")
-        assertContains(gradle("help").buildAndFail().output, "Marrow does not support the Kotlin target 'mingwX64'")
+        val supported = "    macosArm64()\n"
+        for ((target, name) in listOf("mingwX64()" to "mingwX64", "wasmWasi(\"wasmJs\")" to "wasmJs")) {
+            buildScript.edit(supported, "$supported    $target\n")
+            assertContains(gradle("help").buildAndFail().output, "Marrow does not support the Kotlin target '$name'")
+            buildScript.edit("    $target\n", "")
+        }
     }
 
     @Tag("upgrade")
@@ -778,11 +867,18 @@ class MarrowPluginTest {
         root.resolve("src/commonTest").copyRecursively(module.resolve(tests))
         root.resolve("src/commonTest").deleteRecursively()
         buildScript.edit("plugins {\n", "plugins {\n    id(\"com.android.kotlin.multiplatform.library\") version \"9.5.3\"\n")
-        buildScript.edit(
-            "    jvm()\n    macosArm64()\n    linuxX64()\n    linuxArm64()\n",
-            "    android {\n        namespace = \"consumer\"\n        compileSdk = 36\n        minSdk = 28\n    }\n",
-        )
+        replaceTargets("    android {\n        namespace = \"consumer\"\n        compileSdk = 36\n        minSdk = 28\n    }\n")
+    }
+
+    /** Also removes the task that runs the JAR. */
+    private fun replaceTargets(targets: String) {
+        buildScript.edit("    jvm()\n    macosArm64()\n    linuxX64()\n    linuxArm64()\n", targets)
         buildScript.writeText(buildScript.readText().substringBefore("val jvmMain"))
+    }
+
+    private fun addWebTargets() {
+        buildScript.edit("    macosArm64()\n", "    macosArm64()\n    js { nodejs() }\n    wasmJs { nodejs() }\n")
+        environment = mapOf("BLOOD_WASM_LD" to wasmLinker)
     }
 
     /** The bound package depends on `shared` by its path, and `shared` depends on `deep` by its name. */

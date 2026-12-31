@@ -154,7 +154,8 @@ class ExportDiscoveryTest {
         val stop = "extern void demo_stop(void);"
         val callback = "extern void demo_visit(blood_cfn_t visit);"
         val shared = header(add, stop)
-        demo.checkSameExports(shared, header(stop, add))
+        fun BindingRequest.check(other: String) = resolve(shared).checkSameExports(resolve(other))
+        demo.check(header(stop, add))
         for ((symbol, other) in listOf(
             "demo_stop" to header(add),
             "demo_extra" to header(add, stop, "extern void demo_extra(void);"),
@@ -162,8 +163,8 @@ class ExportDiscoveryTest {
             "demo_add" to header("extern int32_t demo_add(int32_t b, int32_t a);", stop),
             "demo_visit" to header(add, stop, callback),
         )) {
-            assertContains(failure(other) { demo.checkSameExports(shared, other) }, "  $symbol")
-            demo.copy(excluded = setOf(symbol)).checkSameExports(shared, other)
+            assertContains(failure(other) { demo.check(other) }, "  $symbol")
+            demo.copy(excluded = setOf(symbol)).check(other)
         }
     }
 
@@ -227,6 +228,14 @@ class ExportDiscoveryTest {
         }
         failure { demo.resolve(header.replace("int32_t demo_rt_last_trap_code", "int64_t demo_rt_last_trap_code")) }
         failure { demo.copy(library = "other").resolve(header) }
+    }
+
+    @Test fun headerForTheWebHasNoRuntime() {
+        val native = header("extern void demo_a(void);")
+        val web = native.lines().filterNot { it.startsWith("extern") && "demo_rt_" in it }.joinToString("\n")
+        assertEquals(demo.resolve(native), demo.resolve(web, web = true))
+        // For the web, Blood lets a package export these names.
+        assertContains(failure { demo.resolve(native, web = true) }, "demo_rt_last_trap_code: Blood reserves this name for its runtime")
     }
 
     private fun failure(input: String? = null, resolve: () -> Unit) = assertFailsWith<IllegalArgumentException>(input) { resolve() }.message!!
