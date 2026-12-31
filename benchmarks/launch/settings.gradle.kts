@@ -1,4 +1,5 @@
 pluginManagement {
+    includeBuild("../../marrow-plugin")
     repositories {
         mavenCentral()
         gradlePluginPortal()
