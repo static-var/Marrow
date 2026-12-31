@@ -77,3 +77,24 @@ jobs:
       - name: Test the sample with several Blood packages
         run: |
           ./gradlew -p samples/audio jvmTest macosArm64Test --continue
+
+      # Blood writes LLVM 23 bitcode for the web. The LLVM on the runner is too old to link it.
+      - name: Install the linker for the web targets
+        run: |
+          brew install lld
+          linker=$(brew --prefix lld)/bin/wasm-ld
+          "$linker" --version
+          echo "BLOOD_WASM_LD=$linker" >> "$GITHUB_ENV"
+
+      - name: Test the web targets of the published plugin
+        run: |
+          ./gradlew -p marrow-plugin test \
+            --tests '*.MarrowPluginTest.testsOnTheWebAndThenHasNothingToDo' \
+            --tests '*.MarrowPluginTest.bindsEveryPackageForWebTargetsWithOtherNames' \
+            --tests '*.MarrowPluginTest.stopsBeforeAWebTargetWithOtherExports' \
+            --tests '*.MarrowPluginTest.needsTheWasmLinkerOnlyForWebTargets' \
+            --tests '*.MarrowPluginTest.rejectsAnUnsupportedTarget'
+
+      - name: Test the web sample in Node.js and Chrome
+        run: |
+          ./gradlew -p samples/web jsNodeTest wasmJsNodeTest jsBrowserTest wasmJsBrowserTest --continue
