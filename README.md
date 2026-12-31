@@ -5,7 +5,7 @@ Marrow is a Gradle plugin that lets you call [Blood](https://github.com/anomalyc
 It works with Android, iOS, macOS, Linux, and the JVM on macOS. Builds need an Apple silicon Mac.
 
 > [!WARNING]
-> Marrow `0.0.27-0.2.1` is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
+> Marrow `0.0.28-0.2.1` is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
 
 ## Add Marrow to your project
 
@@ -34,7 +34,7 @@ You need macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your
    ```kotlin
    plugins {
        kotlin("multiplatform") version "2.5.0"
-       id("dev.staticvar.marrow") version "0.0.27-0.2.1"
+       id("dev.staticvar.marrow") version "0.0.28-0.2.1"
    }
 
    marrow {
@@ -190,7 +190,7 @@ The `macos` value also applies to `macosArm64()`, and the `common` value applies
 
 Marrow 0.1.0 needed a `BindingSpec` with one `BoundFunction` for each function. Since version 0.2.0, Marrow reads the functions from the C header that Blood writes. If you already use 0.2.0, change only the version.
 
-1. Set the version of `dev.staticvar.marrow` to `0.0.27-0.2.1`. If you use `dev.staticvar.marrow.host-test`, set the same version there.
+1. Set the version of `dev.staticvar.marrow` to `0.0.28-0.2.1`. If you use `dev.staticvar.marrow.host-test`, set the same version there.
 2. Set `library` and `kotlinPackage` in the `marrow` block to the values from your `BindingSpec`.
 3. If your object name is not `Bindings`, set `objectName`. If your package is not in `blood`, keep your `source` line.
 4. For each function that uses an option in this table, add a `function("symbol") { }` block.
@@ -249,7 +249,7 @@ The script prints the median, range, and ratio for each size. It saves one CSV f
 
 ## Compatibility
 
-Version `0.0.27-0.2.1` is the developer preview of Marrow 0.2.1 for Blood 0.0.27. Each plugin version uses only one Blood release, because the generated code depends on its header and runtime. To change the Blood version, change the plugin version.
+Version `0.0.28-0.2.1` is the developer preview of Marrow 0.2.1 for Blood 0.0.28. Each plugin version uses only one Blood release, because the generated code depends on its header and runtime. To change the Blood version, change the plugin version.
 
 Marrow downloads the official Blood archive, checks its SHA-256 digest, and keeps it in your Gradle user home. It does not change a Blood version that you installed yourself. If your package, its workspace, or the `BLOOD_TOOLCHAIN` variable asks for a different release, the build stops.
 
@@ -296,7 +296,7 @@ Functions return one scalar or nothing. To get an array back, pass one for Blood
 Android host tests run on the Mac, so they need the macOS version of your Blood library. A module that applies `dev.staticvar.marrow` already has it. If an Android module depends on that module but has no Blood package of its own, add [`dev.staticvar.marrow.host-test`](https://plugins.gradle.org/plugin/dev.staticvar.marrow.host-test) to its `plugins` block.
 
 ```kotlin
-id("dev.staticvar.marrow.host-test") version "0.0.27-0.2.1"
+id("dev.staticvar.marrow.host-test") version "0.0.28-0.2.1"
 ```
 
 Use the same version for both Marrow plugins.

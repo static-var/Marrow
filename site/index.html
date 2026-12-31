@@ -128,7 +128,7 @@ pub fn grayscale(rgb: [u8], mut gray: [u8]) {
     <h2 id="setup-title">Add Marrow to your module</h2>
     <p>This version is a developer preview. You need an Apple silicon Mac with macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your own copy of Blood.</p>
     <p>Gradle downloads the plugin from the <a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a>. Your dependency repositories must include <code>mavenCentral()</code>.</p>
-    <div class="code plugin"><pre tabindex="0" aria-label="Plugin line"><code data-copy="plugin line">id("dev.staticvar.marrow") version <span class="nowrap">"0.0.27-0.2.1"</span></code></pre></div>
+    <div class="code plugin"><pre tabindex="0" aria-label="Plugin line"><code data-copy="plugin line">id("dev.staticvar.marrow") version <span class="nowrap">"0.0.28-0.2.1"</span></code></pre></div>
     <p><a href="https://github.com/static-var/Marrow#add-marrow-to-your-project">Read the full setup guide</a><br><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change names, use text, or exclude exports</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-manual-bindings">Upgrade from manual bindings</a></p>
   </div>
   <ol>
@@ -151,7 +151,7 @@ pub fn celsius_to_fahrenheit(celsius: f64) -> f64 { celsius * 9.0 / 5.0 + 32.0 }
       <p>Marrow binds every function that your package exports. The symbol <code>starter_celsius_to_fahrenheit</code> becomes <code>celsiusToFahrenheit</code>. When you add, change, or remove a supported export, you do not need to edit this file.</p>
       <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" aria-label="build.gradle.kts"><code data-copy="build.gradle.kts">plugins {
     kotlin("multiplatform") version "2.5.0"
-    id("dev.staticvar.marrow") version "0.0.27-0.2.1"
+    id("dev.staticvar.marrow") version "0.0.28-0.2.1"
 }
 
 marrow {
@@ -178,7 +178,7 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
 
 <section class="version" aria-labelledby="version-title">
   <h2 id="version-title">Each plugin version uses one Blood release</h2>
-  <p class="number"><span>0.0.27<small>Blood release</small></span><span>-0.2.1<small>Marrow release</small></span></p>
+  <p class="number"><span>0.0.28<small>Blood release</small></span><span>-0.2.1<small>Marrow release</small></span></p>
   <div class="columns">
     <p>The generated code depends on the header and runtime of that Blood release. To change the Blood version, change the plugin version.</p>
     <p>Marrow downloads the official archive and checks its SHA-256 digest. If your package, its workspace, or <code>BLOOD_TOOLCHAIN</code> asks for a different release, the build stops.</p>
