@@ -1,0 +1,12 @@
+namespace workflows
+
+/// Averages interleaved left and right samples. Division rounds toward zero, as in Kotlin.
+@export("workflows_downmix_stereo") @overflow(wrap)
+pub fn downmix_stereo(stereo: [i16], mut mono: [i16]) {
+    let samples = stereo[0..mono.len() * 2]
+    for i in 0..mono.len() {
+        let left = samples[i * 2].to_i32()
+        let right = samples[i * 2 + 1].to_i32()
+        mono[i] = ((left + right) / 2).to_i16()
+    }
+}

@@ -1,0 +1,28 @@
+namespace workflows
+
+/// Adds an opaque alpha byte to each pixel.
+@export("workflows_rgb_to_rgba") @overflow(wrap)
+pub fn rgb_to_rgba(rgb: [u8], mut rgba: [u8]) {
+    let pixels = rgba.len() / 4
+    let source = rgb[0..pixels * 3]
+    for i in 0..pixels {
+        rgba[i * 4] = source[i * 3]
+        rgba[i * 4 + 1] = source[i * 3 + 1]
+        rgba[i * 4 + 2] = source[i * 3 + 2]
+        rgba[i * 4 + 3] = 255
+    }
+}
+
+/// Multiplies each color by its alpha and rounds to the nearest value.
+@export("workflows_premultiply_alpha") @overflow(wrap)
+pub fn premultiply_alpha(rgba: [u8], mut premultiplied: [u8]) {
+    let pixels = premultiplied.len() / 4
+    let source = rgba[0..pixels * 4]
+    for i in 0..pixels {
+        let alpha = source[i * 4 + 3].to_u32()
+        premultiplied[i * 4] = ((source[i * 4].to_u32() * alpha + 127) / 255).to_u8()
+        premultiplied[i * 4 + 1] = ((source[i * 4 + 1].to_u32() * alpha + 127) / 255).to_u8()
+        premultiplied[i * 4 + 2] = ((source[i * 4 + 2].to_u32() * alpha + 127) / 255).to_u8()
+        premultiplied[i * 4 + 3] = source[i * 4 + 3]
+    }
+}

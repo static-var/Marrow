@@ -1,0 +1,63 @@
+namespace workflows
+
+@inline @overflow(wrap)
+priv fn starts_run(bytes: [u8], at: u64) -> bool {
+    at + 2 < bytes.len() && bytes[at] == bytes[at + 1] && bytes[at] == bytes[at + 2]
+}
+
+/// Writes PackBits data and returns its length. `packed` needs one spare byte for each started 128 bytes of input.
+/// Two equal bytes inside a literal stay in it, because a run would not make the output shorter.
+@export("workflows_pack_bits") @overflow(wrap)
+pub fn pack_bits(bytes: [u8], mut packed: [u8]) -> u64 {
+    let size = bytes.len()
+    let read = 0u64
+    let written = 0u64
+    while read < size {
+        let start = read
+        let limit = if size - start > 128 { start + 128 } else { size }
+        read += 1
+        while read < limit && bytes[read] == bytes[start] { read += 1 }
+        let run = read - start
+        if run > 1 {
+            packed[written] = (257 - run).to_u8()
+            packed[written + 1] = bytes[start]
+            written += 2
+        } else {
+            while read < limit && !starts_run(bytes, read) { read += 1 }
+            let literal = read - start
+            packed[written] = (literal - 1).to_u8()
+            for i in 0..literal { packed[written + 1 + i] = bytes[start + i] }
+            written += literal + 1
+        }
+    }
+    written
+}
+
+/// Returns the decoded length, -1 if the data ends inside a packet, or -2 if `bytes` is too small.
+@export("workflows_unpack_bits") @overflow(wrap)
+pub fn unpack_bits(packed: [u8], packed_size: u64, mut bytes: [u8]) -> i64 {
+    let source = packed[0..packed_size]
+    let read = 0u64
+    let written = 0u64
+    while read < source.len() {
+        let header = source[read].to_u64()
+        read += 1
+        // 128 is reserved and has no data.
+        if header < 128 {
+            let count = header + 1
+            if count > source.len() - read { return -1 }
+            if count > bytes.len() - written { return -2 }
+            for i in 0..count { bytes[written + i] = source[read + i] }
+            read += count
+            written += count
+        } else if header > 128 {
+            let count = 257 - header
+            if read == source.len() { return -1 }
+            if count > bytes.len() - written { return -2 }
+            std.slice.fill(mut bytes[written..written + count], source[read])
+            read += 1
+            written += count
+        }
+    }
+    written.to_i64()
+}

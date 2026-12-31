@@ -1,0 +1,52 @@
+namespace workflows
+
+@inline @overflow(wrap)
+priv fn put_text(mut out: [u8], at: u64, text: [u8]) {
+    for i in 0..text.len() { out[at + i] = text[i] }
+}
+
+@inline @overflow(wrap)
+priv fn put_u16(mut out: [u8], at: u64, value: u32) {
+    out[at] = value.to_u8()
+    out[at + 1] = (value / 256).to_u8()
+}
+
+@inline @overflow(wrap)
+priv fn put_u32(mut out: [u8], at: u64, value: u32) {
+    put_u16(mut out, at, value)
+    put_u16(mut out, at + 2, value / 65536)
+}
+
+/// Interleaves two channels of the same size as little-endian samples.
+@inline @overflow(wrap)
+priv fn put_frames(mut pcm: [u8], left: [i16], right: [i16]) {
+    for i in 0..left.len() {
+        let l = left[i].to_u16()
+        let r = right[i].to_u16()
+        pcm[i * 4] = l.to_u8()
+        pcm[i * 4 + 1] = (l / 256).to_u8()
+        pcm[i * 4 + 2] = r.to_u8()
+        pcm[i * 4 + 3] = (r / 256).to_u8()
+    }
+}
+
+/// Writes a RIFF WAVE stream with 16-bit PCM: a 44-byte header, then interleaved little-endian samples.
+@export("workflows_mux_stereo_wav") @overflow(wrap)
+pub fn mux_stereo_wav(left: [i16], right: [i16], sample_rate: u32, mut wav: [u8]) {
+    let frames = left.len()
+    let second = right[0..frames]
+    let data_size = (frames * 4).to_u32()
+    put_text(mut wav, 0, b"RIFF")
+    put_u32(mut wav, 4, data_size + 36)
+    put_text(mut wav, 8, b"WAVEfmt ")
+    put_u32(mut wav, 16, 16)
+    put_u16(mut wav, 20, 1)
+    put_u16(mut wav, 22, 2)
+    put_u32(mut wav, 24, sample_rate)
+    put_u32(mut wav, 28, sample_rate * 4)
+    put_u16(mut wav, 32, 4)
+    put_u16(mut wav, 34, 16)
+    put_text(mut wav, 36, b"data")
+    put_u32(mut wav, 40, data_size)
+    put_frames(mut wav[44..44 + frames * 4], left, second)
+}

@@ -1,0 +1,20 @@
+namespace workflows
+
+/// The total of the largest Kotlin array fits in 63 bits.
+@export("workflows_sum") @overflow(wrap)
+pub fn sum(values: [i32]) -> i64 {
+    let total = 0i64
+    for i in 0..values.len() { total += values[i].to_i64() }
+    total
+}
+
+/// Each square is at most 2^30, so the total of the largest Kotlin array fits in 61 bits.
+@export("workflows_sum_of_squares") @overflow(wrap)
+pub fn sum_of_squares(values: [i16]) -> i64 {
+    let total = 0i64
+    for i in 0..values.len() {
+        let value = values[i].to_i32()
+        total += (value * value).to_i64()
+    }
+    total
+}

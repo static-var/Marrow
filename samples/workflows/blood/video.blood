@@ -1,0 +1,25 @@
+namespace workflows
+
+/// The sum of absolute differences between two planes.
+@export("workflows_plane_difference") @overflow(wrap)
+pub fn plane_difference(before: [u8], after: [u8]) -> i64 {
+    let other = after[0..before.len()]
+    let total = 0u64
+    for i in 0..before.len() {
+        let a = before[i]
+        let b = other[i]
+        total += (if a > b { a - b } else { b - a }).to_u64()
+    }
+    total.to_i64()
+}
+
+/// Mixes two planes. `weight` is the share of `to` in 1/256 steps, from 0 to 256.
+@export("workflows_blend_planes") @overflow(wrap)
+pub fn blend_planes(from: [u8], to: [u8], weight: u32, mut blended: [u8]) {
+    let first = from[0..blended.len()]
+    let second = to[0..blended.len()]
+    let rest = 256 - weight
+    for i in 0..blended.len() {
+        blended[i] = ((first[i].to_u32() * rest + second[i].to_u32() * weight + 128) / 256).to_u8()
+    }
+}
