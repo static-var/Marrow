@@ -58,7 +58,12 @@ jobs:
             --tests '*.MarrowPluginTest.testsAndRunsFromTheJarAndThenHasNothingToDo' \
             --tests '*.MarrowPluginTest.followsTheExportsWithoutAChangeToTheBuildScript' \
             --tests '*.MarrowPluginTest.needsADecisionForAnExportThatItCannotBind' \
-            --tests '*.MarrowPluginTest.helpersInThePackageOfTheBindingsDoNotReplaceKotlinFunctions'
+            --tests '*.MarrowPluginTest.helpersInThePackageOfTheBindingsDoNotReplaceKotlinFunctions' \
+            --tests '*.MarrowPluginTest.bindsEveryPackageInTheSourceDirectory' \
+            --tests '*.MarrowPluginTest.followsChangedAddedAndRemovedPackages' \
+            --tests '*.MarrowPluginTest.changesTheNamesOfOnePackageOnly' \
+            --tests '*.MarrowPluginTest.rejectsPackagesThatShareAnObjectName' \
+            --tests '*.MarrowPluginTest.rejectsPackagesThatShareAnExport'
 
       - name: Test the starter with the local publication
         run: |
@@ -68,3 +73,7 @@ jobs:
       - name: Test the grayscale filter and the words sample
         run: |
           ./gradlew :jvmTest :macosArm64Test :samples:words:jvmTest :samples:words:macosArm64Test --continue
+
+      - name: Test the sample with several Blood packages
+        run: |
+          ./gradlew -p samples/audio jvmTest macosArm64Test --continue

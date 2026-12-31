@@ -1,0 +1,10 @@
+namespace audio_decoder
+
+/// Reads little-endian 16-bit PCM until `samples` is full.
+@export("audio_decoder_decode_pcm16") @overflow(wrap)
+pub fn decode_pcm16(pcm: [u8], mut samples: [i16]) {
+    let source = pcm[0..samples.len() * 2]
+    for i in 0..samples.len() {
+        samples[i] = (source[i * 2].to_u16() + source[i * 2 + 1].to_u16() * 256).to_i16()
+    }
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "audio_input"
+    ffi: Ffi { symbols: ["audio_input_*"] }
+}

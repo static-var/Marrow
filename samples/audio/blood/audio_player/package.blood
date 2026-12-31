@@ -1,0 +1,4 @@
+Package {
+    name: "audio_player"
+    ffi: Ffi { symbols: ["audio_player_*"] }
+}

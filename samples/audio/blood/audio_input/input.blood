@@ -1,0 +1,5 @@
+namespace audio_input
+
+/// The number of complete 16-bit samples. An odd byte at the end does not count.
+@export("audio_input_count_samples")
+pub fn count_samples(pcm: [u8]) -> i32 { (pcm.len() / 2).to_i32() }

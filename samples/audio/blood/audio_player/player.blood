@@ -1,0 +1,9 @@
+namespace audio_player
+
+/// Changes the volume in place. A result outside the 16-bit range becomes the nearest limit.
+@export("audio_player_apply_gain")
+pub fn apply_gain(mut samples: [i16], percent: i32) {
+    for i in 0..samples.len() {
+        samples[i] = std.num.clamp(samples[i].to_i32() * percent / 100, -32768, 32767).to_i16()
+    }
+}
