@@ -1,0 +1,132 @@
+namespace workflows
+
+/// Writes the 324 bytes before the first chunk. Fields that stay zero are unused.
+@overflow(wrap)
+priv fn put_avi_header(
+    mut avi: [u8], size: u64, chunks_size: u64, width: u32, height: u32, frames: u32, frame_rate: u32,
+    image_size: u32, samples: u32, sample_rate: u32,
+) {
+    let audio_size = (sample_rate + frame_rate - 1) / frame_rate * 2
+    let byte_rate = (image_size.to_u64() + audio_size.to_u64() + 16) * frame_rate.to_u64()
+    for i in 0..324 { avi[i] = 0 }
+
+    put_text(mut avi, 0, b"RIFF")
+    put_u32(mut avi, 4, (size - 8).to_u32())
+    put_text(mut avi, 8, b"AVI LIST")
+    put_u32(mut avi, 16, 292)
+    put_text(mut avi, 20, b"hdrlavih")
+    put_u32(mut avi, 28, 56)
+    put_u32(mut avi, 32, 1000000 / frame_rate)
+    put_u32(mut avi, 36, (if byte_rate > 4294967295 { 4294967295 } else { byte_rate }).to_u32())
+    put_u32(mut avi, 44, 272) // has an index, is interleaved
+    put_u32(mut avi, 48, frames)
+    put_u32(mut avi, 56, 2)
+    put_u32(mut avi, 60, image_size)
+    put_u32(mut avi, 64, width)
+    put_u32(mut avi, 68, height)
+
+    put_text(mut avi, 88, b"LIST")
+    put_u32(mut avi, 92, 116)
+    put_text(mut avi, 96, b"strlstrh")
+    put_u32(mut avi, 104, 56)
+    put_text(mut avi, 108, b"vidsDIB ")
+    put_u32(mut avi, 128, 1)
+    put_u32(mut avi, 132, frame_rate)
+    put_u32(mut avi, 140, frames)
+    put_u32(mut avi, 144, image_size)
+    put_u16(mut avi, 160, width)
+    put_u16(mut avi, 162, height)
+    put_text(mut avi, 164, b"strf")
+    put_u32(mut avi, 168, 40)
+    put_u32(mut avi, 172, 40)
+    put_u32(mut avi, 176, width)
+    put_u32(mut avi, 180, height)
+    put_u16(mut avi, 184, 1)
+    put_u16(mut avi, 186, 24)
+    put_u32(mut avi, 192, image_size)
+
+    put_text(mut avi, 212, b"LIST")
+    put_u32(mut avi, 216, 92)
+    put_text(mut avi, 220, b"strlstrh")
+    put_u32(mut avi, 228, 56)
+    put_text(mut avi, 232, b"auds")
+    put_u32(mut avi, 252, 2)
+    put_u32(mut avi, 256, sample_rate * 2)
+    put_u32(mut avi, 264, samples)
+    put_u32(mut avi, 268, audio_size)
+    put_u32(mut avi, 276, 2)
+    put_text(mut avi, 288, b"strf")
+    put_u32(mut avi, 292, 16)
+    put_u16(mut avi, 296, 1)
+    put_u16(mut avi, 298, 1)
+    put_u32(mut avi, 300, sample_rate)
+    put_u32(mut avi, 304, sample_rate * 2)
+    put_u16(mut avi, 308, 2)
+    put_u16(mut avi, 310, 16)
+
+    put_text(mut avi, 312, b"LIST")
+    put_u32(mut avi, 316, (chunks_size + 4).to_u32())
+    put_text(mut avi, 320, b"movi")
+}
+
+/// Writes the chunk header at `at` and its index entry at `entry`. Index offsets start at the `movi` tag.
+@inline @overflow(wrap)
+priv fn put_avi_chunk(mut avi: [u8], at: u64, entry: u64, tag: [u8], size: u64) {
+    put_text(mut avi, at, tag)
+    put_u32(mut avi, at + 4, size.to_u32())
+    put_text(mut avi, entry, tag)
+    put_u32(mut avi, entry + 4, 16)
+    put_u32(mut avi, entry + 8, (at - 320).to_u32())
+    put_u32(mut avi, entry + 12, size.to_u32())
+}
+
+/// Writes an AVI file with uncompressed video and mono PCM16, and returns its size.
+/// AVI stores rows from bottom to top, colors as BGR, and pads each row to 4 bytes.
+@export("workflows_mux_avi") @overflow(wrap)
+pub fn mux_avi(
+    rgb: [u8], pcm: [i16], width: u32, height: u32, frame_rate: u32, sample_rate: u32, mut avi: [u8],
+) -> u64 {
+    let columns = width.to_u64()
+    let rows = height.to_u64()
+    let row_size = columns * 3
+    let stride = (row_size + 3) / 4 * 4
+    let image_size = stride * rows
+    let frames = rgb.len() / (row_size * rows)
+    let chunks_size = frames * (image_size + 16) + pcm.len() * 2
+    let index = 324 + chunks_size
+    let size = index + 8 + frames * 32
+    put_avi_header(
+        mut avi, size, chunks_size, width, height, frames.to_u32(), frame_rate,
+        image_size.to_u32(), pcm.len().to_u32(), sample_rate,
+    )
+    put_text(mut avi, index, b"idx1")
+    put_u32(mut avi, index + 4, (frames * 32).to_u32())
+
+    let at = 324u64
+    let first = 0u64
+    for frame in 0..frames {
+        let entry = index + 8 + frame * 32
+        put_avi_chunk(mut avi, at, entry, b"00db", image_size)
+        at += 8
+        for row in 0..rows {
+            let start = (frame * rows + rows - 1 - row) * row_size
+            let source = rgb[start..start + row_size]
+            for x in 0..columns {
+                avi[at + x * 3] = source[x * 3 + 2]
+                avi[at + x * 3 + 1] = source[x * 3 + 1]
+                avi[at + x * 3 + 2] = source[x * 3]
+            }
+            for i in row_size..stride { avi[at + i] = 0 }
+            at += stride
+        }
+
+        let end = (frame + 1) * sample_rate.to_u64() / frame_rate.to_u64()
+        let samples = pcm[first..end]
+        put_avi_chunk(mut avi, at, entry + 16, b"01wb", samples.len() * 2)
+        at += 8
+        for i in 0..samples.len() { put_u16(mut avi, at + i * 2, samples[i].to_u16().to_u32()) }
+        at += samples.len() * 2
+        first = end
+    }
+    size
+}
