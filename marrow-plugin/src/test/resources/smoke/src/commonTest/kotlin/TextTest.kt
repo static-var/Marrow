@@ -2,6 +2,7 @@ package probe
 
 import kotlin.test.*
 
+/** The unpaired surrogates come from `Char`, because an incremental Kotlin/JS build changes them to '?' in a string literal. */
 class TextTest {
     @Test fun passesUtf8BetweenScalars() {
         val text = "a\u0000\u00E9\uD83D\uDC4B"
@@ -10,13 +11,13 @@ class TextTest {
         assertFailsWith<ArithmeticException> { Probe.expectByte(0u, text, 0x62u) }
         assertFailsWith<ArithmeticException> { Probe.expectByte(bytes.size.toULong(), text, 0u) }
         assertFailsWith<ArithmeticException> { Probe.expectByte(0u, "", 0u) }
-        assertFailsWith<CharacterCodingException> { Probe.expectByte(0u, "a\uD83D", 0x61u) }
+        assertFailsWith<CharacterCodingException> { Probe.expectByte(0u, "a${Char(0xD83D)}", 0x61u) }
     }
 
     @Test fun decodesOnlyTheReportedBytes() {
         assertEquals("", Probe.fromHex(""))
         assertEquals("a\u0000\u00E9\uD83D\uDC4B", Probe.fromHex("6100C3A9F09F918B"))
-        assertFailsWith<CharacterCodingException> { Probe.fromHex("61\uDC4B") }
+        assertFailsWith<CharacterCodingException> { Probe.fromHex("61${Char(0xDC4B)}") }
     }
 
     @Test fun rejectsOutputThatIsNotUtf8ButKeepsTheRawBytes() {

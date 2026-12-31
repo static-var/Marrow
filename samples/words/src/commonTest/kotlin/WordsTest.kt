@@ -35,8 +35,11 @@ class WordsTest {
         }
     }
 
+    /** The unpaired surrogates come from `Char`, because an incremental Kotlin/JS build changes them to '?' in a string literal. */
     @Test fun rejectsTextThatUtf8CannotEncode() {
-        for (text in listOf("\uD83D", "a \uDC4B b", "\uDC4B\uD83D")) {
+        val high = Char(0xD83D)
+        val low = Char(0xDC4B)
+        for (text in listOf("$high", "a $low b", "$low$high")) {
             assertFailsWith<CharacterCodingException> { Words.count(text) }
             assertFailsWith<CharacterCodingException> { Words.averageBytes(text) }
             assertFailsWith<CharacterCodingException> { Words.tidy(text) }

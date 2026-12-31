@@ -11,6 +11,7 @@
 
 Every selected stage runs for both releases, even after a failure. The exit code is 1 if a stage failed.
 Needs an Apple silicon Mac with a booted iPhone simulator, the Android SDK, and Docker with x86-64 emulation.
+The stages plugin and web also need wasm-ld from LLD 23 or later, on the PATH or at the full path in BLOOD_WASM_LD.
 """
 import argparse
 import os
@@ -31,6 +32,7 @@ PLUGIN = ROOT / "marrow-plugin"
 RELEASES = PLUGIN / "releases"
 RESOURCES = PLUGIN / "src/test/resources"
 STARTER = ROOT / "samples/starter"
+WEB = ROOT / "samples/web"
 MODULES = {"": ROOT, ":samples:words": ROOT / "samples/words"}
 # The samples, the starter and the types project install Blood in a Gradle user home of their own.
 GRADLE_HOME = OUTPUT / "gradle-home"
@@ -56,7 +58,7 @@ class Run:
         logs.mkdir(parents=True)
 
     def execute(self, *command, samples=False):
-        environment = {k: v for k, v in os.environ.items() if not k.startswith("BLOOD_")}
+        environment = {k: v for k, v in os.environ.items() if not k.startswith("BLOOD_") or k == "BLOOD_WASM_LD"}
         environment["BUILD_BRIEF_LOG_DIR"] = str(self.logs)
         if samples:
             user_home = environment.get("GRADLE_USER_HOME", Path.home() / ".gradle")
@@ -165,6 +167,15 @@ def linux(run):
     run.tests = sum(passed)
     if len(passed) != 4 or 0 in passed:
         raise Failed(f"Expected tests in four Linux runs, but they ran {passed}")
+
+
+def web(run):
+    """Runs the tests of samples/web in Node.js, as Kotlin/JS and as Kotlin/Wasm."""
+    tests = ("jsNodeTest", "wasmJsNodeTest")
+    modules = (WEB / "probe", WEB / "words")
+    reports = [module / "build/test-results" / test for module in modules for test in tests]
+    clear([*reports, *(module / "build/marrow" for module in modules)])
+    run.with_fresh_blood(["build-brief", "./gradlew", "-p", WEB.relative_to(ROOT), *tests], reports=reports)
 
 
 def types(run):
@@ -363,7 +374,7 @@ def create_types_project(run):
         file.write_text(text)
     sources = project / "src/commonTest/kotlin"
     sources.mkdir(parents=True)
-    for name in ("ProbeTest", "SliceTest", "TextTest"):
+    for name in ("ProbeTest", "NaNBitsTest", "SliceTest", "TextTest"):
         shutil.copy(RESOURCES / f"smoke/src/commonTest/kotlin/{name}.kt", sources)
     return project
 
@@ -387,7 +398,7 @@ def upgrade(run):
 
 
 DEVICE_STAGES = {"device": device, "shrunk": shrunk}
-STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "types": types, "starter": starter, **DEVICE_STAGES}
+STAGES = {"plugin": plugin, "jvm": jvm, "macos": macos, "ios": ios, "android": android, "linux": linux, "web": web, "types": types, "starter": starter, **DEVICE_STAGES}
 
 
 def main():

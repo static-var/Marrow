@@ -70,14 +70,13 @@ class ProbeTest {
         assertFailsWith<ArithmeticException> { Probe.divideUInt(UInt.MAX_VALUE, 0u) }
     }
 
-    /** `toBits` tells the zeros apart and gives every NaN the same value. */
-    @Test fun floatingPointKeepsEveryBit() {
+    /** `toBits` tells the zeros apart and gives every NaN the same value. It also rounds `1f / 3f`, which Kotlin/JS does not. */
+    @Test fun floatingPointKeepsItsValue() {
         val floats = listOf(0f, -0f, Float.MIN_VALUE, -Float.MAX_VALUE, 0.1f, Float.NEGATIVE_INFINITY, Float.NaN)
         for (value in floats) assertEquals(value.toBits(), Probe.divideFloat(value, 1f).toBits())
-        assertEquals(1f / 3f, Probe.divideFloat(1f, 3f))
+        assertEquals((1f / 3f).toBits(), Probe.divideFloat(1f, 3f).toBits())
         assertEquals(Float.NEGATIVE_INFINITY, Probe.divideFloat(1f, -0f))
-        val negativeNaN = Float.fromBits(0xFFC12345.toInt())
-        assertEquals(negativeNaN.toRawBits(), Probe.divideFloat(negativeNaN, 1f).toRawBits())
+        assertTrue(Probe.divideFloat(Float.fromBits(0xFFC12345.toInt()), 1f).isNaN())
 
         val doubles = listOf(0.0, -0.0, Double.MIN_VALUE, -Double.MAX_VALUE, 0.1, Double.NEGATIVE_INFINITY, Double.NaN)
         for (value in doubles) assertEquals(value.toBits(), Probe.divideDouble(value, 1.0).toBits())
@@ -115,11 +114,12 @@ class ProbeTest {
         assertEquals(Short.MIN_VALUE, Probe.last(values, 2, ShortArray(0)))
     }
 
+    /** In Kotlin/JS, `assertTrue` and `assertFalse` also accept numbers. */
     @Test fun booleansKeepTheirValueAndOrder() {
-        assertTrue(Probe.andNot(true, false))
-        assertFalse(Probe.andNot(false, true))
-        assertFalse(Probe.andNot(true, true))
-        assertFalse(Probe.andNot(false, false))
+        assertEquals(true, Probe.andNot(true, false))
+        assertEquals(false, Probe.andNot(false, true))
+        assertEquals(false, Probe.andNot(true, true))
+        assertEquals(false, Probe.andNot(false, false))
     }
 
     @Test fun passesEveryScalarBetweenSlices() {
