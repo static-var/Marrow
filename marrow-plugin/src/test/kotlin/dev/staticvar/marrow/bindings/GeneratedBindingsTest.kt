@@ -42,6 +42,7 @@ class GeneratedBindingsTest {
         )
         prepare(stdio, File(resource("stdio").toURI()))
         prepare(string, File(resource("string").toURI()))
+        prepare(critical, File(resource("critical").toURI()))
         File(resource("smoke").toURI()).copyRecursively(root, overwrite = true)
 
         // JNI does not check the types of a call, so a wrong signature must fail before the first one.
@@ -66,15 +67,21 @@ class GeneratedBindingsTest {
     @Test fun handlesFailuresThatTheJvmAndBloodRarelyReport() {
         prepare(probe, File(resource("probe").toURI()))
         for (name in listOf("allocation_failure", "trap_message")) {
-            val harness = root.resolve(name).absolutePath
-            run(
-                clang + listOf(
-                    File(resource("$name.c").toURI()).path, "-I${headers(probe)}", source(probe), "$lib/libprobe_blood.dylib",
-                    "-Wl,-rpath,$lib", "-o", harness,
-                ),
-            )
-            assertEquals("ok\n", run(listOf(harness)))
+            assertEquals("ok\n", runHarness(name, probe, "$lib/libprobe_blood.dylib", "-Wl,-rpath,$lib"))
         }
+    }
+
+    @Test fun opensSmallArraysAsCriticalOnTheJvmOnly() {
+        prepare(critical, File(resource("critical").toURI()))
+        assertEquals("critical\n", runHarness("critical_access", critical))
+        assertEquals("ordinary\n", runHarness("critical_access", critical, "-D__ANDROID__"))
+    }
+
+    @Test fun criticalAccessChangesOnlyTheJniAdapter() {
+        val header = resource("headers/marrow.h").readText()
+        val selected = marrow.copy(functions = listOf(divide, grayscale.copy(jvmCriticalMaxBytes = 1)))
+        val changed = generateBindings(selected, header) - generateBindings(marrow, header).toSet()
+        assertEquals(listOf("c/marrow_jni.c"), changed.map { it.path })
     }
 
     @Test fun cCompilerRejectsAHeaderWithOtherTypes() {
@@ -92,6 +99,13 @@ class GeneratedBindingsTest {
             assertNotEquals(0, exit)
             assertContains(output, "conflicting types for '$symbol'")
         }
+    }
+
+    /** Builds the C program [name] with the adapter for [spec] and returns its output. */
+    private fun runHarness(name: String, spec: BindingSpec, vararg options: String): String {
+        val harness = File.createTempFile(name, null, root).path
+        run(clang + listOf(File(resource("$name.c").toURI()).path, "-I${headers(spec)}", source(spec)) + options + listOf("-o", harness))
+        return run(listOf(harness))
     }
 
     private fun gradle(vararg tasks: String) = GradleRunner.create()

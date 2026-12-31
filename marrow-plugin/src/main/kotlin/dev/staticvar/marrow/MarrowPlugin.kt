@@ -92,7 +92,8 @@ abstract class MarrowFunction {
 
     private var text: TextOverload? = null
     private val offsets = mutableSetOf<String>()
-    internal val settings get() = ExportSettings(kotlinName.orNull, text, offsets.toSet())
+    private var jvmCriticalMaxBytes: Int? = null
+    internal val settings get() = ExportSettings(kotlinName.orNull, text, offsets.toSet(), jvmCriticalMaxBytes)
 
     /**
      * Adds an overload that takes a `String` for the only slice, a `[u8]` that holds UTF-8.
@@ -117,6 +118,34 @@ abstract class MarrowFunction {
      */
     fun offset(slice: String) {
         offsets += slice
+    }
+
+    /**
+     * Asks the JVM for direct access to the arrays, through `GetPrimitiveArrayCritical`. The JVM can still copy them. Select
+     * this only for a function that you measured and that meets every condition below. The header does not show what a function
+     * does inside, so Marrow cannot detect one that blocks or is unsafe here.
+     *
+     * While Blood runs, the JVM can delay garbage collection. Every thread that needs memory then waits for this call, and
+     * frequent calls can delay collections again and again. So for all inputs up to [maxBytes], the function must:
+     * - return after a short and limited time.
+     * - run on the calling thread only and never block. It must not wait for a lock or another thread, sleep, or use files,
+     *   the network or other I/O.
+     * - never call the JVM, directly or through other native code.
+     * - never keep a pointer to an array after it returns.
+     *
+     * Keep other threads away from the arrays until the call returns. They could see output that is not complete.
+     *
+     * [maxBytes] is the largest total size of the arrays in one call. It must be positive. Every array argument counts with
+     * its whole size, also the part before an offset, and an array counts again for each argument that it is passed to. A call
+     * with more bytes uses the ordinary array access. There is no default, because the time per byte depends on the function.
+     *
+     * The results, the exceptions and the content of the arrays are the same as without this setting. It applies to the macOS
+     * JVM library, which Android host tests also use. Android devices and Kotlin/Native do not change.
+     */
+    fun jvmCritical(maxBytes: Int) {
+        require(maxBytes > 0) { "jvmCritical needs a positive maxBytes, not $maxBytes" }
+        require(jvmCriticalMaxBytes == null) { "jvmCritical is already set to $jvmCriticalMaxBytes bytes for this export" }
+        jvmCriticalMaxBytes = maxBytes
     }
 }
 

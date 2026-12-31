@@ -70,6 +70,9 @@ internal data class BindingSpec(
  * One selected export. Parameter names, types and order must match the declaration in the emitted header.
  *
  * [text] adds a `String` overload in common Kotlin. The call that takes arrays stays the same.
+ *
+ * With [jvmCriticalMaxBytes], the JVM adapter opens the arrays as JNI critical arrays if all of them together have at most
+ * that many bytes. Android and Kotlin/Native ignore it.
  */
 internal data class BoundFunction(
     val symbol: String,
@@ -77,6 +80,7 @@ internal data class BoundFunction(
     val parameters: List<Parameter>,
     val returns: Scalar? = null,
     val text: TextOverload? = null,
+    val jvmCriticalMaxBytes: Int? = null,
 ) {
     init {
         requireIdentifier(symbol, "Symbol")
@@ -99,6 +103,7 @@ internal data class BoundFunction(
                     (parameters[1] as? Parameter.WriteSlice)?.element == Scalar.UINT8 && returns == Scalar.UINT64,
             ) { "Text transform in '$symbol' needs a UINT8 ReadSlice without an offset, then a UINT8 WriteSlice, and must return UINT64" }
         }
+        require(jvmCriticalMaxBytes == null || slices.isNotEmpty()) { "jvmCritical in '$symbol' needs at least one slice" }
         val textArguments = parameters.count { it !is Parameter.WriteSlice }
         require(text == null || kotlinName != "equals" || textArguments > 1) {
             "Any.equals(Any?) hides the text overload of '$symbol'. Choose another Kotlin name than 'equals'"

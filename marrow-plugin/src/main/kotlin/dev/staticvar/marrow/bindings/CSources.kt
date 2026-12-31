@@ -203,6 +203,8 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
         reject("arg${i}_offset < 0 || arg${i}_offset > arg${i}_size", "IllegalArgumentException", function.parameters[i].offsetMessage)
     }
 
+    function.jvmCriticalMaxBytes?.let { appendCriticalCall(names, function, it) }
+
     // Opening an array can copy it to the heap, so copy a short input to the stack instead.
     val inputs = slices.filter { it.value is ReadSlice }
     val copyBytes = STACK_BYTES / inputs.size.coerceAtLeast(1)
@@ -255,4 +257,44 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
     }
     function.returns?.let { appendLine("    return (${it.jni})result;") }
     appendLine("}")
+}
+
+/**
+ * Makes the whole call and returns if the arrays are small enough. The arguments are valid at this point.
+ * From the first Get to the last Release, the only JNI calls are those that open and close critical arrays.
+ */
+private fun StringBuilder.appendCriticalCall(names: BridgeNames, function: BoundFunction, maxBytes: Int) {
+    val slices = function.slices
+    val bytes = slices.joinToString(" + ") { (i, slice) -> "(uint64_t)arg${i}_size * sizeof(${slice.element.storage.jni})" }
+    appendLine("#ifndef __ANDROID__")
+    appendLine("    if ($bytes <= $maxBytes) {")
+    appendLine("        int all_open = 1;")
+    for ((i, slice) in slices) {
+        appendLine("        ${slice.element.storage.jni} *arg${i}_critical = all_open ? (*env)->GetPrimitiveArrayCritical(env, arg$i, NULL) : NULL;")
+        appendLine("        all_open = arg${i}_critical != NULL;")
+    }
+    val arguments = function.parameters.mapIndexed { i, parameter ->
+        when (parameter) {
+            is Value -> "(${parameter.type.c})arg$i"
+            is Slice -> {
+                val offset = if (parameter.hasOffset) "arg${i}_offset" else "0"
+                "(${parameter.storagePointer})(arg${i}_critical + $offset), (size_t)(arg${i}_size - $offset)"
+            }
+        }
+    } + listOfNotNull(function.returns?.let { "&result" })
+    function.returns?.let { appendLine("        ${it.c} result = 0;") }
+    appendLine("        int32_t trap = 0;")
+    appendLine("        if (all_open) trap = ${names.plain(function)}(${arguments.joinToString()});")
+    // A release can run code that replaces the trap, so describe it first.
+    appendLine("        char message[$TRAP_MESSAGE_BYTES];")
+    appendLine("        if (trap) ${names.trapMessage}(message, \"${function.symbol}\", trap);")
+    for ((i, slice) in slices.reversed()) {
+        val mode = if (slice is WriteSlice) "0" else "JNI_ABORT"
+        appendLine("        if (arg${i}_critical) (*env)->ReleasePrimitiveArrayCritical(env, arg$i, arg${i}_critical, $mode);")
+    }
+    appendLine("        if (trap) ${names.throwNew}(env, \"java/lang/ArithmeticException\", message);")
+    appendLine("        if (!all_open) ${names.throwNew}(env, \"java/lang/OutOfMemoryError\", \"Cannot access array elements\");")
+    appendLine("        return${function.returns?.let { " (${it.jni})result" }.orEmpty()};")
+    appendLine("    }")
+    appendLine("#endif")
 }

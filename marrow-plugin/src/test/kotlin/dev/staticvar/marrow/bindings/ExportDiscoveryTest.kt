@@ -39,7 +39,7 @@ class ExportDiscoveryTest {
 
     @Test fun appliesSettings() {
         val settings = mapOf(
-            "demo_tidy" to ExportSettings("clean", TextOverload.TRANSFORM),
+            "demo_tidy" to ExportSettings("clean", TextOverload.TRANSFORM, jvmCriticalMaxBytes = 100),
             "demo_sum" to ExportSettings(offsets = setOf("b")),
         )
         val spec = demo.copy(settings = settings, excluded = setOf("demo_each")).resolve(
@@ -52,7 +52,7 @@ class ExportDiscoveryTest {
         assertEquals(
             listOf(
                 BoundFunction("demo_sum", "sum", listOf(ReadSlice("a", UINT8), ReadSlice("b", UINT8, offset = true))),
-                BoundFunction("demo_tidy", "clean", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64, TextOverload.TRANSFORM),
+                BoundFunction("demo_tidy", "clean", listOf(ReadSlice("text", UINT8), WriteSlice("out", UINT8)), UINT64, TextOverload.TRANSFORM, 100),
             ),
             spec.functions,
         )
@@ -114,6 +114,11 @@ class ExportDiscoveryTest {
         )) {
             assertContains(failure { demo.copy(settings = mapOf("demo_a" to settings)).resolve(header) }, "demo_a: ")
         }
+        val scalar = header("extern int32_t demo_b(int32_t n);")
+        assertContains(
+            failure { demo.copy(settings = mapOf("demo_b" to ExportSettings(jvmCriticalMaxBytes = 1))).resolve(scalar) },
+            "demo_b: jvmCritical in 'demo_b' needs at least one slice",
+        )
         for (symbol in listOf("demo_gone", "a", "demo_rt_last_trap_code")) {
             assertContains(failure { demo.copy(settings = mapOf(symbol to ExportSettings())).resolve(header) }, "$symbol: ")
         }

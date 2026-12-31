@@ -1,0 +1,4 @@
+Package {
+    name: "critical"
+    ffi: Ffi { symbols: ["critical_*"] }
+}

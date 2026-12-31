@@ -30,6 +30,8 @@ internal data class ExportSettings(
     val text: TextOverload? = null,
     /** Names of the slices that get [ReadSlice.offset]. */
     val offsets: Set<String> = emptySet(),
+    /** See [BoundFunction.jvmCriticalMaxBytes]. */
+    val jvmCriticalMaxBytes: Int? = null,
 ) : Serializable
 
 /**
@@ -130,6 +132,7 @@ private fun BindingRequest.bind(export: Export): BoundFunction {
             parameters.map { if (it is ReadSlice && it.name in settings.offsets) it.copy(offset = true) else it },
             returns,
             settings.text,
+            settings.jvmCriticalMaxBytes,
         )
     } catch (problem: IllegalArgumentException) {
         throw IllegalArgumentException("${problem.message}. Change its settings or add ${export.exclusion}", problem)

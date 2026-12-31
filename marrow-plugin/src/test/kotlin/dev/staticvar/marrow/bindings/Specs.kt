@@ -115,6 +115,20 @@ internal val names = BindingSpec(
     ),
 )
 
+/** One call of `mix` with 8, 8 and 8 elements has exactly the largest size for critical arrays. */
+internal val critical = BindingSpec(
+    "critical", "critical", "Critical",
+    listOf(
+        BoundFunction(
+            "critical_mix", "mix",
+            listOf(ReadSlice("left", INT16, offset = true), ReadSlice("right", INT16), Value("divisor", INT32), WriteSlice("out", INT32)),
+            INT64,
+            jvmCriticalMaxBytes = 64,
+        ),
+        BoundFunction("critical_fill", "fill", listOf(WriteSlice("out", UINT8), Value("value", UINT8)), jvmCriticalMaxBytes = Int.MAX_VALUE),
+    ),
+)
+
 /** The header takes names that the generated C code would use. The Kotlin names differ only in the part that marks a packed call. */
 internal val taken = BindingSpec(
     "taken", "taken", "Taken",
@@ -167,6 +181,7 @@ internal fun BindingSpec.request(excluded: Set<String>) = BindingRequest(
             function.kotlinName,
             function.text,
             function.parameters.filter { it.hasOffset }.map { it.name }.toSet(),
+            function.jvmCriticalMaxBytes,
         )
     },
     excluded,

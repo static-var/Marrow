@@ -1,0 +1,15 @@
+namespace critical
+
+/// Writes one quotient for each element of `out` and returns their sum. Traps after the writes that come before the problem.
+@export("critical_mix")
+pub fn mix(left: [i16], right: [i16], divisor: i32, mut out: [i32]) -> i64 {
+    let total = 0i64
+    for i in 0..out.len() {
+        out[i] = (left[i].to_i32() + right[i].to_i32()) / divisor
+        total += out[i].to_i64()
+    }
+    total
+}
+
+@export("critical_fill")
+pub fn fill(mut out: [u8], value: u8) { for i in 0..out.len() { out[i] = value } }

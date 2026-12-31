@@ -297,6 +297,39 @@ class MarrowPluginTest {
         assertEquals(TaskOutcome.SUCCESS, result.outcome("generateMarrowBindings"))
     }
 
+    @Test fun jvmCriticalLimitReachesTheAdapterWithoutRunningBloodAgain() {
+        val function = "    function(\"probe_halve_i16\") { jvmCritical(maxBytes = 3) }\n"
+        buildScript.edit("marrow {\n", "marrow {\n$function")
+        root.resolve("src/jvmMain/kotlin/Main.kt")
+            .edit("divide(42, 6)", "ShortArray(1).also { consumer.raw.Raw.halveI16(shortArrayOf(14), it) }.single()")
+        val run = arrayOf("runFromJar", "--configuration-cache")
+        assertContains(gradle(*run).build().output, "quotient 7")
+
+        buildScript.edit("maxBytes = 3", "maxBytes = 4")
+        val result = gradle(*run).build()
+        assertContains(result.output, "quotient 7")
+        for ((task, outcome) in listOf(
+            "buildBloodJvm" to TaskOutcome.UP_TO_DATE, "generateMarrowBindings" to TaskOutcome.SUCCESS, "linkJniJvm" to TaskOutcome.SUCCESS,
+        )) assertEquals(outcome, result.outcome(task), task)
+        assertEquals(TaskOutcome.UP_TO_DATE, gradle(*run).build().outcome("linkJniJvm"))
+    }
+
+    @Test fun rejectsInvalidJvmCriticalSettings() {
+        val valid = "function(\"probe_halve_i16\") { jvmCritical(maxBytes = 4) }"
+        buildScript.edit("marrow {\n", "marrow {\n    $valid\n")
+        for ((settings, message) in listOf(
+            "function(\"probe_halve_i16\") { jvmCritical(maxBytes = 0) }" to "jvmCritical needs a positive maxBytes, not 0",
+            "function(\"probe_halve_i16\") { jvmCritical(maxBytes = -1) }" to "jvmCritical needs a positive maxBytes, not -1",
+            "$valid; $valid" to "jvmCritical is already set to 4 bytes for this export",
+        )) {
+            buildScript.edit(valid, settings)
+            assertContains(gradle("help").buildAndFail().output, message)
+            buildScript.edit(settings, valid)
+        }
+        buildScript.edit("probe_halve_i16", "probe_divide_i16")
+        assertContains(gradle("generateMarrowBindings").buildAndFail().output, "jvmCritical in 'probe_divide_i16' needs at least one slice")
+    }
+
     @Test fun needsADecisionForAnExportThatItCannotBind() {
         gradle("generateMarrowBindings").build()
         root.resolve("blood/probe.blood").appendText("\n@export(\"probe_half\")\npub fn half(value: f16) -> f16 { value }\n")
