@@ -209,33 +209,35 @@ If the object, package, and function names stay the same, your Kotlin calls do n
 
 ## Benchmarks
 
-The benchmark converts an RGB image to grayscale. It compares a [Kotlin loop](benchmarks/src/commonMain/kotlin/Benchmark.kt) with the same formula in [Blood](native/filter.blood), called through Marrow. These are the times for one 1920 × 1080 image.
+The benchmark converts an RGB image to grayscale. It compares a [plain Kotlin loop](benchmarks/src/commonMain/kotlin/Benchmark.kt), which handles one pixel per step, with the same formula in [Blood](native/filter.blood), called through Marrow. Each ratio compares Blood with that loop only. It does not compare Blood 0.0.28 with an earlier version. These are the times for one 1920 × 1080 image.
 
-| Runtime | Kotlin, median (range) | Blood through Marrow, median (range) | Kotlin time ÷ Blood time |
+| Runtime | Plain Kotlin loop, median (range) | Blood through Marrow, median (range) | Kotlin time ÷ Blood time |
 |---|---:|---:|---:|
-| JVM | 0.865 ms (0.847 to 0.883) | 0.240 ms (0.235 to 0.255) | 3.60× |
-| Kotlin/Native | 1.390 ms (1.349 to 1.417) | 0.100 ms (0.098 to 0.102) | 13.94× |
+| JVM | 0.865 ms (0.856 to 0.878) | 0.235 ms (0.228 to 0.242) | 3.68× |
+| Kotlin/Native | 1.389 ms (1.360 to 1.405) | 0.100 ms (0.098 to 0.102) | 13.94× |
 
-Each call into Blood has a fixed cost, so Kotlin is faster for very small images. Blood is faster from 1,365 pixels up in the sizes measured. These are medians in nanoseconds. A ratio below 1 means that Kotlin is faster.
+Each call into Blood has a fixed cost, so the Kotlin loop is faster for very small images. Blood is faster from 1,365 pixels up in the sizes measured. These are medians in nanoseconds. A ratio below 1 means that the Kotlin loop is faster.
 
 | Pixels | JVM Kotlin | JVM Blood | JVM ratio | Native Kotlin | Native Blood | Native ratio |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1.06 | 204.5 | 0.005× | 2.97 | 20.3 | 0.15× |
-| 21 | 9.65 | 210.8 | 0.05× | 15.9 | 19.8 | 0.80× |
-| 1,365 | 555 | 352 | 1.58× | 936 | 83.3 | 11.23× |
-| 21,845 | 8,857 | 4,045 | 2.19× | 14,933 | 1,064 | 14.03× |
-| 349,525 | 144,575 | 39,289 | 3.68× | 231,880 | 16,690 | 13.89× |
+| 1 | 1.06 | 201.7 | 0.005× | 2.96 | 20.3 | 0.15× |
+| 21 | 9.64 | 209.4 | 0.05× | 15.9 | 19.7 | 0.81× |
+| 1,365 | 555 | 350 | 1.58× | 937 | 82.7 | 11.33× |
+| 21,845 | 8,854 | 4,182 | 2.12× | 15,035 | 1,075 | 13.98× |
+| 349,525 | 143,901 | 38,842 | 3.70× | 231,205 | 16,672 | 13.87× |
+
+A different Kotlin loop can be much faster. In a separate Kotlin/Native test at 1920 × 1080, a Kotlin loop unrolled by hand to 16 pixels per step took 0.130 ms. Blood took 0.097 ms, so the ratio was 1.34×. These are also medians of 11 runs with Blood 0.0.28. That test used a different benchmark program, which is not in this repository, and it did not cover the JVM. Its times are not in the tables or the raw data.
 
 ### How the times were measured
 
-- **Machine.** Apple M4 Pro, macOS 27.0.1 ARM64, Corretto 21.0.11, Kotlin 2.5.0, and release builds with Blood 0.0.27.
+- **Machine.** Apple M4 Pro, macOS 27.0.1 ARM64, Corretto 21.0.11, Kotlin 2.5.0, and release builds with Blood 0.0.28.
 - **Marrow version.** The times were measured with a build of Marrow 0.2.1 from this repository.
-- **Runs.** There were 11 fresh runs. On the JVM, each image size had its own process in each run. A run did 10 warm-up rounds and then 12 measured rounds. Kotlin and Blood took turns to go first. An earlier build ran in turn with these runs as a check for slowdowns. Its times are not in the tables or the raw data.
+- **Runs.** There were 11 fresh runs. On the JVM, each image size had its own process in each run. A run did 10 warm-up rounds and then 12 measured rounds. Kotlin and Blood took turns to go first. A build with Blood 0.0.27 took turns with these runs as a check for slowdowns. The check passed its 10% limit. The 0.0.27 times are not in the tables or the raw data.
 - **Numbers.** Each run reports the median of its measured rounds. The tables show the median and range of the 11 runs. Each ratio divides the two medians before rounding. The [raw data (CSV)](site/benchmark-runs.csv) has the times from each run in nanoseconds.
 - **Timed work.** The Blood time includes the whole Marrow call, with its array checks and the JNI or cinterop bridge. Both sides reuse arrays that were allocated before the timer started.
 - **Checks.** The benchmark compares every output byte of the two versions before and after the timed rounds. The script rejects the results if the medians or upper quartiles vary too much.
 
-These numbers describe one filter on one Mac. The Kotlin side is a portable loop on one thread, without SIMD code. The benchmark does not measure phones, first calls, array allocation, or a complete app. Measure your own function before you move it to Blood.
+These numbers describe one filter on one Mac. The Kotlin side is a portable loop on one thread, without manual unrolling or SIMD code. The benchmark does not measure phones, first calls, array allocation, or a complete app. Measure your own function before you move it to Blood.
 
 ### Run the benchmark
 

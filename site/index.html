@@ -206,18 +206,18 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
 </section>
 
 <section class="benchmark" id="benchmark" aria-labelledby="benchmark-title">
-  <h2 id="benchmark-title">Kotlin was faster at 1 and 21 pixels. Blood was faster at the four larger sizes.</h2>
-  <p class="lead">The test converts an RGB image to grayscale. It compares a Kotlin loop with the same formula in Blood, called through Marrow. It covers six image sizes on one Mac, so it does not show the exact size where Blood becomes faster.</p>
+  <h2 id="benchmark-title">The plain Kotlin loop was faster at 1 and 21 pixels. Blood was faster at the four larger sizes.</h2>
+  <p class="lead">The test converts an RGB image to grayscale. It compares a <a href="https://github.com/static-var/Marrow/blob/main/benchmarks/src/commonMain/kotlin/Benchmark.kt">plain Kotlin loop</a> with the same formula in Blood, called through Marrow. Each ratio compares Blood with that loop, not with an earlier Blood version. The test covers six image sizes on one Mac, so it does not show the exact size where Blood becomes faster.</p>
   <div class="measure with-js">
     <div class="chart">
-      <div class="bar kotlin"><p class="label">Kotlin loop</p><div class="track"><i class="fill"></i><i class="whisker"></i><span class="value"></span></div><p class="range"></p></div>
+      <div class="bar kotlin"><p class="label">Plain Kotlin loop</p><div class="track"><i class="fill"></i><i class="whisker"></i><span class="value"></span></div><p class="range"></p></div>
       <div class="bar blood"><p class="label">Blood through Marrow</p><div class="track"><i class="fill"></i><i class="whisker"></i><span class="value"></span></div><p class="range"></p></div>
       <div class="axis" aria-hidden="true"></div>
       <p class="hint">Median time for one image. Shorter is faster. The scale changes with your choice.</p>
     </div>
     <div class="answer" aria-live="polite">
       <p id="ratio"></p>
-      <p>Kotlin time ÷ Blood time</p>
+      <p>Plain Kotlin loop time ÷ Blood time</p>
       <p id="winner"></p>
     </div>
     <form id="choice">
@@ -241,21 +241,21 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
     <summary>All 12 results</summary>
     <div class="scroll" tabindex="0" role="region" aria-label="All 12 results">
     <table>
-      <caption>Median and range of 11 runs, in nanoseconds. A ratio below 1 means that Kotlin is faster.</caption>
-      <thead><tr><th scope="col">Runtime</th><th scope="col">Pixels</th><th scope="col">Kotlin loop</th><th scope="col">Blood through Marrow</th><th scope="col">Kotlin ÷ Blood</th></tr></thead>
+      <caption>Median and range of 11 runs, in nanoseconds. A ratio below 1 means that the Kotlin loop is faster.</caption>
+      <thead><tr><th scope="col">Runtime</th><th scope="col">Pixels</th><th scope="col">Plain Kotlin loop</th><th scope="col">Blood through Marrow</th><th scope="col">Kotlin ÷ Blood</th></tr></thead>
       <tbody>
-        <tr data-runtime="jvm" data-pixels="1"><td>JVM</td><td>1</td><td data-kotlin="1.0633 1.0552 1.0854">1.06 <small>1.06 to 1.09</small></td><td data-blood="204.5044 203.7112 207.5221">204.5 <small>203.7 to 207.5</small></td><td>0.005×</td></tr>
-        <tr data-runtime="jvm" data-pixels="21"><td>JVM</td><td>21</td><td data-kotlin="9.6506 9.589 9.7">9.65 <small>9.59 to 9.70</small></td><td data-blood="210.7567 208.4262 213.7029">210.8 <small>208.4 to 213.7</small></td><td>0.05×</td></tr>
-        <tr data-runtime="jvm" data-pixels="1365"><td>JVM</td><td>1,365</td><td data-kotlin="555.4262 546.4811 567.2405">555.4 <small>546.5 to 567.2</small></td><td data-blood="351.5646 343.1002 357.5877">351.6 <small>343.1 to 357.6</small></td><td>1.58×</td></tr>
-        <tr data-runtime="jvm" data-pixels="21845"><td>JVM</td><td>21,845</td><td data-kotlin="8856.5344 8692.6005 8897.9279">8,857 <small>8,693 to 8,898</small></td><td data-blood="4045.0131 3804.3033 4352.8464">4,045 <small>3,804 to 4,353</small></td><td>2.19×</td></tr>
-        <tr data-runtime="jvm" data-pixels="349525"><td>JVM</td><td>349,525</td><td data-kotlin="144574.9298 143539.114 146481.3596">144,575 <small>143,539 to 146,481</small></td><td data-blood="39289.4737 38632.307 40431.6579">39,289 <small>38,632 to 40,432</small></td><td>3.68×</td></tr>
-        <tr data-runtime="jvm" data-pixels="2073600"><td>JVM</td><td>2,073,600</td><td data-kotlin="865243.75 847483.35 883427.1">865,244 <small>847,483 to 883,427</small></td><td data-blood="240018.75 234537.5 254983.3">240,019 <small>234,538 to 254,983</small></td><td>3.60×</td></tr>
-        <tr data-runtime="native" data-pixels="1"><td>Kotlin/Native</td><td>1</td><td data-kotlin="2.9719 2.9198 3.0296">2.97 <small>2.92 to 3.03</small></td><td data-blood="20.2742 19.7442 20.7252">20.3 <small>19.7 to 20.7</small></td><td>0.15×</td></tr>
-        <tr data-runtime="native" data-pixels="21"><td>Kotlin/Native</td><td>21</td><td data-kotlin="15.9275 15.5835 16.1029">15.9 <small>15.6 to 16.1</small></td><td data-blood="19.8471 19.5017 20.7771">19.8 <small>19.5 to 20.8</small></td><td>0.80×</td></tr>
-        <tr data-runtime="native" data-pixels="1365"><td>Kotlin/Native</td><td>1,365</td><td data-kotlin="936.0653 919.9782 955.1114">936.1 <small>920.0 to 955.1</small></td><td data-blood="83.3461 82.6523 84.785">83.3 <small>82.7 to 84.8</small></td><td>11.23×</td></tr>
-        <tr data-runtime="native" data-pixels="21845"><td>Kotlin/Native</td><td>21,845</td><td data-kotlin="14932.923 14750.6831 15316.5754">14,933 <small>14,751 to 15,317</small></td><td data-blood="1064.4126 1036.065 1083.6973">1,064 <small>1,036 to 1,084</small></td><td>14.03×</td></tr>
-        <tr data-runtime="native" data-pixels="349525"><td>Kotlin/Native</td><td>349,525</td><td data-kotlin="231880.114 226669.9561 235994.5175">231,880 <small>226,670 to 235,995</small></td><td data-blood="16690.0526 16344.2982 16955.0526">16,690 <small>16,344 to 16,955</small></td><td>13.89×</td></tr>
-        <tr data-runtime="native" data-pixels="2073600"><td>Kotlin/Native</td><td>2,073,600</td><td data-kotlin="1389581.3 1349472.95 1416575.05">1,389,581 <small>1,349,473 to 1,416,575</small></td><td data-blood="99658.35 97754.2 102266.65">99,658 <small>97,754 to 102,267</small></td><td>13.94×</td></tr>
+        <tr data-runtime="jvm" data-pixels="1"><td>JVM</td><td>1</td><td data-kotlin="1.0633 1.0492 1.0883">1.06 <small>1.05 to 1.09</small></td><td data-blood="201.6746 198.384 203.8642">201.7 <small>198.4 to 203.9</small></td><td>0.005×</td></tr>
+        <tr data-runtime="jvm" data-pixels="21"><td>JVM</td><td>21</td><td data-kotlin="9.6429 9.534 9.6852">9.64 <small>9.53 to 9.69</small></td><td data-blood="209.4075 206.4756 211.7658">209.4 <small>206.5 to 211.8</small></td><td>0.05×</td></tr>
+        <tr data-runtime="jvm" data-pixels="1365"><td>JVM</td><td>1,365</td><td data-kotlin="555.0323 549.0903 573.6646">555.0 <small>549.1 to 573.7</small></td><td data-blood="350.393 345.2543 368.775">350.4 <small>345.3 to 368.8</small></td><td>1.58×</td></tr>
+        <tr data-runtime="jvm" data-pixels="21845"><td>JVM</td><td>21,845</td><td data-kotlin="8854.1437 8759.1754 8889.9361">8,854 <small>8,759 to 8,890</small></td><td data-blood="4182.2399 3993.8295 4452.4137">4,182 <small>3,994 to 4,452</small></td><td>2.12×</td></tr>
+        <tr data-runtime="jvm" data-pixels="349525"><td>JVM</td><td>349,525</td><td data-kotlin="143900.9561 142811.7719 144897.6667">143,901 <small>142,812 to 144,898</small></td><td data-blood="38842.4737 38342.1053 40220.3947">38,842 <small>38,342 to 40,220</small></td><td>3.70×</td></tr>
+        <tr data-runtime="jvm" data-pixels="2073600"><td>JVM</td><td>2,073,600</td><td data-kotlin="865093.75 856402.1 878447.9">865,094 <small>856,402 to 878,448</small></td><td data-blood="235300 228443.8 242110.4">235,300 <small>228,444 to 242,110</small></td><td>3.68×</td></tr>
+        <tr data-runtime="native" data-pixels="1"><td>Kotlin/Native</td><td>1</td><td data-kotlin="2.9579 2.9198 3.0294">2.96 <small>2.92 to 3.03</small></td><td data-blood="20.3019 19.891 20.6492">20.3 <small>19.9 to 20.6</small></td><td>0.15×</td></tr>
+        <tr data-runtime="native" data-pixels="21"><td>Kotlin/Native</td><td>21</td><td data-kotlin="15.8823 15.7348 16.3035">15.9 <small>15.7 to 16.3</small></td><td data-blood="19.7185 19.4673 19.8994">19.7 <small>19.5 to 19.9</small></td><td>0.81×</td></tr>
+        <tr data-runtime="native" data-pixels="1365"><td>Kotlin/Native</td><td>1,365</td><td data-kotlin="936.6412 918.636 945.0715">936.6 <small>918.6 to 945.1</small></td><td data-blood="82.6721 82.2001 83.9476">82.7 <small>82.2 to 83.9</small></td><td>11.33×</td></tr>
+        <tr data-runtime="native" data-pixels="21845"><td>Kotlin/Native</td><td>21,845</td><td data-kotlin="15035.041 14873.5426 15159.5175">15,035 <small>14,874 to 15,160</small></td><td data-blood="1075.0913 1054.1443 1093.8525">1,075 <small>1,054 to 1,094</small></td><td>13.98×</td></tr>
+        <tr data-runtime="native" data-pixels="349525"><td>Kotlin/Native</td><td>349,525</td><td data-kotlin="231205.0439 229361.4825 233825.2982">231,205 <small>229,361 to 233,825</small></td><td data-blood="16672.1491 16383.7719 16889.2544">16,672 <small>16,384 to 16,889</small></td><td>13.87×</td></tr>
+        <tr data-runtime="native" data-pixels="2073600"><td>Kotlin/Native</td><td>2,073,600</td><td data-kotlin="1388570.8 1360322.95 1405322.95">1,388,571 <small>1,360,323 to 1,405,323</small></td><td data-blood="99591.65 97575.05 102468.7">99,592 <small>97,575 to 102,469</small></td><td>13.94×</td></tr>
       </tbody>
     </table>
     </div>
@@ -264,11 +264,12 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
     <div>
       <h3>What was timed</h3>
       <p>The Blood time includes the whole Marrow call, with its array checks and the JNI or cinterop bridge. Both sides reuse arrays that were allocated before the timer started. Each run did 10 warm-up rounds before the 12 measured rounds.</p>
-      <p>The machine was an Apple M4 Pro with macOS 27.0.1, Corretto 21.0.11, Kotlin 2.5.0, and Blood 0.0.27. The times were measured with Marrow 0.2.1.</p>
+      <p>The machine was an Apple M4 Pro with macOS 27.0.1, Corretto 21.0.11, Kotlin 2.5.0, and Blood 0.0.28. The times were measured with Marrow 0.2.1.</p>
     </div>
     <div>
       <h3>What the numbers do not show</h3>
-      <p>They describe one filter on one Mac. The Kotlin side is a portable loop on one thread, without SIMD code. The test does not measure phones, first calls, array allocation, or a complete app. Measure your own function before you move it to Blood.</p>
+      <p>They describe one filter on one Mac. The Kotlin side is a portable loop on one thread, without manual unrolling or SIMD code. The test does not measure phones, first calls, array allocation, or a complete app. Measure your own function before you move it to Blood.</p>
+      <p>A different Kotlin loop can be much faster. In a separate Kotlin/Native test at 1920 × 1080, a loop unrolled by hand to 16 pixels per step took 0.130 ms and Blood took 0.097 ms. That ratio is 1.34×. These are medians of 11 runs with a different benchmark program, so they are not in the results above or the raw data.</p>
     </div>
     <div>
       <h3>Run it again</h3>
