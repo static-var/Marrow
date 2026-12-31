@@ -65,7 +65,10 @@ abstract class MarrowExtension @Inject constructor(private val objects: ObjectFa
     fun function(symbol: String, configure: Action<MarrowFunction>) =
         configure.execute(functions.getOrPut(symbol) { objects.newInstance<MarrowFunction>() })
 
-    /** An NDK in the Android SDK that the Android plugin uses. */
+    /**
+     * The version of an NDK in the Android SDK that the Android plugin uses.
+     * The default is the Gradle property `marrow.ndkVersion`, then `30.0.16248370`.
+     */
     abstract val ndkVersion: Property<String>
 
     /**
@@ -129,7 +132,7 @@ class MarrowPlugin : Plugin<Project> {
         val marrow = project.extensions.create<MarrowExtension>("marrow")
         marrow.objectName.convention("Bindings")
         marrow.source.convention(project.layout.projectDirectory.dir("blood"))
-        marrow.ndkVersion.convention("30.0.16248370")
+        marrow.ndkVersion.convention(project.providers.gradleProperty("marrow.ndkVersion").orElse("30.0.16248370"))
         marrow.llvmBin.convention(project.layout.dir(project.providers.environmentVariable("BLOOD_LLVM_BIN").map(::File)))
         marrow.jdkHome.convention(project.layout.settingsDirectory.dir(project.providers.gradleProperty("marrow.jdkHome")))
         val tasks = MarrowTasks(project, marrow)

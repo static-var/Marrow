@@ -157,9 +157,12 @@ abstract class BuildBlood : MarrowTask() {
 
     @TaskAction
     fun build() {
+        val distribution = Release.distributionFor(System.getProperty("os.name"), System.getProperty("os.arch"))
+        // Fails before a download if the NDK is missing.
+        ndk.orNull?.let(::androidCompiler)
         val toolchain = BloodInstaller(
             processes,
-            Release.distributionFor(System.getProperty("os.name"), System.getProperty("os.arch")),
+            distribution,
             toolchainCache.get().asFile.toPath(),
             toolchainArchive.orNull?.asFile,
             offline.get(),
@@ -370,7 +373,7 @@ abstract class LinkJni : MarrowTask() {
         if (target.get() == NativeTarget.ANDROID) {
             adapter = "lib${names.jniLibrary}.so"
             compiler = listOf(
-                "${ndk.get()}/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android$ANDROID_API-clang",
+                androidCompiler(ndk.get()).path,
                 "-shared", "-fPIC", "-Wl,-z,defs,-z,max-page-size=16384,-soname,$adapter",
             )
         } else {
@@ -386,4 +389,16 @@ abstract class LinkJni : MarrowTask() {
         val source = sources.get().file("${names.jniLibrary}.c").asFile
         processes.exec { commandLine(compiler + include + listOf("-O3", source, bloodLibrary, "-o", libraries.resolve(adapter))) }
     }
+}
+
+/** Returns the C compiler in [ndk], the directory of an NDK in the Android SDK. */
+private fun androidCompiler(ndk: String): File {
+    val compiler = File(ndk, "toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android$ANDROID_API-clang")
+    if (compiler.isFile) return compiler
+    val version = File(ndk).name
+    throw GradleException(
+        "Marrow needs the Android NDK $version for the Android library, but $compiler is missing. " +
+            "Install the NDK with: sdkmanager \"ndk;$version\". Or set marrow.ndkVersion, in the build script or as a Gradle property, " +
+            "to the version of an installed NDK.",
+    )
 }

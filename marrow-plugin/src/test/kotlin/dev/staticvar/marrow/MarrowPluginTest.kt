@@ -77,6 +77,11 @@ class MarrowPluginTest {
         for (task in finished) assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(task), task)
     }
 
+    @Test fun helpersInThePackageOfTheBindingsDoNotReplaceKotlinFunctions() {
+        File(resource("helpers").toURI()).copyRecursively(root, overwrite = true)
+        assertContains(gradle("runFromJar").build().output, "quotient 7")
+    }
+
     @Test fun findsJniHeadersIfTheJdkOfGradleHasNone() {
         val run = arrayOf("runFromJar", *withoutJniHeaders(), "--configuration-cache")
         assertContains(gradle(*run).buildAndFail().output, "Install a full JDK or set marrow.jdkHome")
@@ -120,6 +125,20 @@ class MarrowPluginTest {
 
         root.resolve("blood/probe.blood").edit("probe_shadow / probe_rt_last_trap_code", "probe_shadow - probe_rt_last_trap_code")
         assertEquals(TaskOutcome.FAILED, gradle(*test).buildAndFail().outcome("client:testAndroidHostTest"))
+    }
+
+    @Test fun needsTheAndroidNdkThatTheBuildSelects() {
+        addAndroidModule("client", tests = "src/commonTest")
+        val build = arrayOf("linkJniAndroid", "-Pmarrow.ndkVersion=$OTHER_VERSION", "--configuration-cache")
+        gradle("help", *build.drop(1).toTypedArray()).build()
+        val output = gradle(*build).buildAndFail().output
+        assertContains(output, "Marrow needs the Android NDK $OTHER_VERSION")
+        assertContains(output, "sdkmanager \"ndk;$OTHER_VERSION\"")
+        assertContains(output, "marrow.ndkVersion")
+
+        // The build script takes priority over the Gradle property.
+        buildScript.edit("marrow {\n", "marrow {\n    ndkVersion = \"30.0.16248370\"\n")
+        assertEquals(TaskOutcome.SUCCESS, gradle(*build).build().outcome("linkJniAndroid"))
     }
 
     @Test fun androidAppUsesTheMacosLibrariesOnlyInHostTests() {
