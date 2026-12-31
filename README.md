@@ -2,7 +2,7 @@
 
 Marrow is a Gradle plugin that lets you call [Blood](https://github.com/anomalyco/blood) code from Kotlin Multiplatform. You export functions from a Blood package. Marrow compiles the package, generates a Kotlin binding for each export, and links the native code. You write no JNI or cinterop code.
 
-It works with Android, iOS, macOS, Linux, and the JVM on macOS. Builds need an Apple silicon Mac.
+It works with Android, iOS, macOS, Linux, and the JVM on macOS. Builds need an Apple silicon Mac. The [Marrow docs](https://marrow.staticvar.dev/docs/) have a [quick start](https://marrow.staticvar.dev/docs/#quickstart) and help with [build problems](https://marrow.staticvar.dev/docs/#troubleshooting).
 
 > [!WARNING]
 > Marrow `0.0.28-0.2.1` is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
@@ -11,7 +11,19 @@ It works with Android, iOS, macOS, Linux, and the JVM on macOS. Builds need an A
 
 You need macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your own copy of Blood.
 
-1. Create a `blood` directory in your Kotlin module. Add `blood/package.blood`.
+This quick start uses the code from the [starter](samples/starter). These are the files that you write.
+
+```text
+your-module/
+├── build.gradle.kts
+├── blood/
+│   ├── package.blood
+│   └── temperature.blood
+└── src/commonMain/kotlin/
+    └── Temperature.kt
+```
+
+1. Describe the Blood package in `blood/package.blood`.
 
    ```blood
    Package {
@@ -20,7 +32,7 @@ You need macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your
    }
    ```
 
-   Then add `blood/temperature.blood`.
+2. Export a function from `blood/temperature.blood`.
 
    ```blood
    namespace starter
@@ -29,7 +41,7 @@ You need macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your
    pub fn celsius_to_fahrenheit(celsius: f64) -> f64 { celsius * 9.0 / 5.0 + 32.0 }
    ```
 
-2. Apply the plugin in `build.gradle.kts`. Set the library name and the Kotlin package.
+3. Apply the plugin in `build.gradle.kts`.
 
    ```kotlin
    plugins {
@@ -48,7 +60,7 @@ You need macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your
    }
    ```
 
-3. Call the generated `Bindings` object from `src/commonMain/kotlin/Temperature.kt`.
+4. Call the generated `Bindings` object from `src/commonMain/kotlin/Temperature.kt`.
 
    ```kotlin
    package com.example.starter
@@ -56,15 +68,29 @@ You need macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your
    fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(celsius)
    ```
 
-`Bindings` is `internal`, so your own public functions define the API that other modules see. The `library` value must match the name in `package.blood`.
-
-Marrow finds the exported functions each time you build. When you add, change, or remove a supported export, you do not need to edit `build.gradle.kts`. You can also [change names, use text, or exclude exports](#change-the-generated-bindings).
+Marrow finds the exported functions each time you build. When you add, change, or remove a supported export, you do not need to edit `build.gradle.kts`.
 
 Gradle downloads [`dev.staticvar.marrow`](https://plugins.gradle.org/plugin/dev.staticvar.marrow) from the Gradle Plugin Portal. If your `settings.gradle.kts` has a `pluginManagement` block with its own repositories, include `gradlePluginPortal()` there. Your dependency repositories must include `mavenCentral()`. If Gradle runs out of metaspace, copy the `org.gradle.jvmargs` line from the starter's [`gradle.properties`](samples/starter/gradle.properties).
 
+### How the names fit together
+
+| In the quick start | What it does |
+|---|---|
+| `blood/package.blood` | Describes the Blood package. The file must have this name. |
+| `blood/temperature.blood` | Contains Blood code. You choose the file name, and it does not affect the Kotlin name. |
+| `name: "starter"` and `library = "starter"` | Name the Blood package. The two values must match. |
+| `symbols: ["starter_*"]` | Lists the C symbols that the package can use. The `*` covers every symbol that starts with `starter_`. |
+| `namespace starter` | Groups names inside Blood code. It does not set the Kotlin package. |
+| `@export("starter_celsius_to_fahrenheit")` | Exports the function under this symbol. Marrow binds only exported functions. |
+| `kotlinPackage` | Sets the Kotlin package of `Bindings`. It does not need to match the library name. |
+| `Bindings.celsiusToFahrenheit` | The generated function. Marrow removes `starter_` from the symbol and uses lower camel case. |
+| `celsiusToFahrenheit` in `Temperature.kt` | Your public function. `Bindings` is `internal`, so other modules call this function instead. |
+
+The docs explain [each file](https://marrow.staticvar.dev/docs/#files) and [the naming rules](https://marrow.staticvar.dev/docs/#naming) in more detail.
+
 ## Run the starter
 
-The [starter](samples/starter) is the same code with one shared test. Gradle downloads the plugin from the Gradle Plugin Portal. You do not need the Android SDK.
+The [starter](samples/starter) is the quick start code with one shared test. You do not need the Android SDK.
 
 ```sh
 git clone https://github.com/static-var/Marrow.git
@@ -85,9 +111,7 @@ To run the starter with a plugin that you build from this checkout, publish the 
 
 ## Change the generated bindings
 
-Marrow binds every function that your package exports. The Kotlin name is the exported symbol without the library name and underscore at the start, in lower camel case. For example, `starter_celsius_to_fahrenheit` becomes `celsiusToFahrenheit`. Parameters keep the names from the C header. Blood adds an underscore to a C keyword there, so `register` becomes `register_`.
-
-Most modules need only `library` and `kotlinPackage`. This example uses every binding option with the package from the [words sample](samples/words).
+Most modules need only `library` and `kotlinPackage`. Use the other settings to rename or exclude an export, pass text, or pass part of an array. This example uses the package from the [words sample](samples/words).
 
 ```kotlin
 marrow {
@@ -125,6 +149,10 @@ val tidy: String = WordsBindings.tidy("  one   two ") // "one two"
 | `offset("parameter")` | Lets Kotlin pass part of an array that Blood only reads. An `Int` parameter, such as `textOffset`, follows the array. Blood receives the elements from that index to the end of the array. |
 | `textInput()` | Adds an overload that takes a `String`. The function must have one array parameter, a `[u8]` that Blood only reads. |
 | `textTransform()` | Adds an overload that takes and returns a `String`. The Blood function must have the form `([u8], mut [u8]) -> u64` and return the output length in bytes. |
+
+Parameters keep the names from the C header. Blood adds an underscore to a C keyword there, so `register` becomes `register_`.
+
+The docs have [an example of an offset](https://marrow.staticvar.dev/docs/#offsets).
 
 The text overloads are extension functions. If you call one from another Kotlin package, import it by name. The function that takes arrays stays available.
 

@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marrow docs: build your first project</title>
+<meta name="description" content="Build a small Kotlin project that calls a Blood function. Then learn what each file does and how Marrow chooses the Kotlin names.">
+<link rel="canonical" href="https://marrow.staticvar.dev/docs/">
+<meta property="og:site_name" content="Marrow">
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://marrow.staticvar.dev/docs/">
+<meta property="og:title" content="Marrow docs: build your first project">
+<meta property="og:description" content="Build a small Kotlin project that calls a Blood function. Then learn what each file does and how Marrow chooses the Kotlin names.">
+<meta property="og:image" content="https://marrow.staticvar.dev/share.png">
+<meta property="og:image:secure_url" content="https://marrow.staticvar.dev/share.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Marrow mark, a red and gray block with a black circle, next to the words: Marrow. Call Blood from Kotlin Multiplatform.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Marrow docs: build your first project">
+<meta name="twitter:description" content="Build a small Kotlin project that calls a Blood function. Then learn what each file does and how Marrow chooses the Kotlin names.">
+<meta name="twitter:image" content="https://marrow.staticvar.dev/share.png">
+<meta name="twitter:image:alt" content="The Marrow mark, a red and gray block with a black circle, next to the words: Marrow. Call Blood from Kotlin Multiplatform.">
+<meta name="theme-color" content="#f1f3f2">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../font.css">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="docs.css">
+<script src="docs.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="masthead">
+  <nav aria-label="Site">
+    <a class="name" href="../">Marrow</a>
+    <div>
+      <a href="./" aria-current="page">Docs</a>
+      <a href="../#targets">Targets</a>
+      <a href="../#benchmark">Benchmark</a>
+      <a href="https://github.com/static-var/Marrow">GitHub</a>
+    </div>
+  </nav>
+</header>
+
+<div class="layout">
+
+<nav class="contents" aria-label="On this page">
+  <ol>
+    <li><a href="#quickstart">Quick start</a>
+      <ol>
+        <li><a href="#requirements">What you need</a></li>
+        <li><a href="#create">Create the project</a></li>
+        <li><a href="#run">Run the test</a></li>
+      </ol>
+    </li>
+    <li><a href="#files">Files</a>
+      <ol>
+        <li><a href="#add-a-file">Add another function</a></li>
+        <li><a href="#generated-code">Generated code</a></li>
+      </ol>
+    </li>
+    <li><a href="#naming">Naming</a>
+      <ol>
+        <li><a href="#must-match">Names that must match</a></li>
+        <li><a href="#export-or-pub">@export or pub</a></li>
+        <li><a href="#call-from-kotlin">Call it from Kotlin</a></li>
+        <li><a href="#change-a-name">Change a name</a></li>
+        <li><a href="#name-conflicts">Name conflicts</a></li>
+      </ol>
+    </li>
+    <li><a href="#offsets">Types and offsets</a>
+      <ol>
+        <li><a href="#types">Supported types</a></li>
+        <li><a href="#grayscale">Grayscale example</a></li>
+        <li><a href="#argument-order">Two or three arguments</a></li>
+        <li><a href="#validation">Check the input</a></li>
+      </ol>
+    </li>
+    <li><a href="#troubleshooting">Troubleshooting</a></li>
+  </ol>
+</nav>
+
+<main id="main" tabindex="-1">
+
+<header class="title">
+  <h1>Build your first Marrow project</h1>
+  <p class="lead">Marrow lets Kotlin Multiplatform code call functions that you write in Blood. On this page, you build a project that converts Celsius to Fahrenheit. Then you learn what each file does and where each name comes from.</p>
+  <p class="preview"><strong>Marrow is a developer preview.</strong> Blood is pre-alpha and can break compatibility in any release before 1.0.</p>
+</header>
+
+<section id="quickstart" aria-labelledby="quickstart-title">
+  <h2 id="quickstart-title"><a href="#quickstart">Quick start</a></h2>
+  <p>The project has one Blood function, one Kotlin function, and one test. The test runs on the JVM and as a native macOS program.</p>
+
+  <h3 id="requirements"><a href="#requirements">What you need</a></h3>
+  <ul class="list">
+    <li>An Apple silicon Mac with macOS 15 or later</li>
+    <li>Xcode</li>
+    <li>A full ARM64 JDK 21</li>
+    <li>An internet connection for the first build</li>
+    <li>Gradle, to create the wrapper in step 2</li>
+  </ul>
+  <p>You do not need to install Blood. Marrow downloads the correct version.</p>
+  <div class="aside">
+    <h4>No Gradle on your Mac?</h4>
+    <p>Run the finished project first. The Marrow repository has its own Gradle wrapper, <code>gradlew</code>.</p>
+    <div class="code command"><pre tabindex="0" role="group" aria-label="Commands to run the finished starter"><code data-copy="commands">git clone https://github.com/static-var/Marrow.git
+cd Marrow
+./gradlew -p samples/starter jvmTest macosArm64Test
+</code></pre></div>
+  </div>
+
+  <h3 id="create"><a href="#create">Create the project</a></h3>
+  <p>When you finish these steps, your folder has this layout. The six linked files are yours to write. Gradle creates the rest.</p>
+  <div class="tree">
+    <p>starter/</p>
+    <ul>
+      <li><a href="#file-settings">settings.gradle.kts</a></li>
+      <li><a href="#file-build">build.gradle.kts</a></li>
+      <li>gradlew</li>
+      <li>gradlew.bat</li>
+      <li>gradle/wrapper/</li>
+      <li>blood/
+        <ul>
+          <li><a href="#file-package">package.blood</a></li>
+          <li><a href="#file-blood">temperature.blood</a></li>
+        </ul>
+      </li>
+      <li>src/
+        <ul>
+          <li>commonMain/kotlin/<ul><li><a href="#file-kotlin">Temperature.kt</a></li></ul></li>
+          <li>commonTest/kotlin/<ul><li><a href="#file-test">TemperatureTest.kt</a></li></ul></li>
+        </ul>
+      </li>
+    </ul>
+  </div>
+
+  <ol class="steps">
+    <li>
+      <h4>Create the folder and the Gradle settings</h4>
+      <p>Make a folder named <code>starter</code>. Add this file to it. The first block tells Gradle where to find the Marrow plugin.</p>
+      <div class="code" id="file-settings"><h5>settings.gradle.kts</h5><pre tabindex="0" role="group" aria-label="settings.gradle.kts"><code data-file="settings.gradle.kts" data-copy="settings.gradle.kts">pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+    }
+}
+rootProject.name = "starter"
+</code></pre></div>
+    </li>
+    <li>
+      <h4>Add the Gradle wrapper</h4>
+      <p>Open a terminal in the <code>starter</code> folder and run this command. It creates <code>gradlew</code>, which always uses Gradle 9.9.3. Marrow is tested with that version.</p>
+      <div class="code command"><pre tabindex="0" role="group" aria-label="Command to create the Gradle wrapper"><code data-copy="command">gradle wrapper --gradle-version 9.9.3
+</code></pre></div>
+      <p>Run it before you add <code>build.gradle.kts</code>. An older Gradle can then still create the wrapper.</p>
+    </li>
+    <li>
+      <h4>Add the build script</h4>
+      <p>This file applies Marrow and selects two Kotlin targets. It also adds the Kotlin test library.</p>
+      <div class="code" id="file-build"><h5>build.gradle.kts</h5><pre tabindex="0" role="group" aria-label="build.gradle.kts"><code data-file="build.gradle.kts" data-copy="build.gradle.kts">plugins {
+    kotlin("multiplatform") version "2.5.0"
+    id("dev.staticvar.marrow") version "0.0.28-0.2.1"
+}
+
+marrow {
+    library = "starter"
+    kotlinPackage = "com.example.starter"
+}
+
+kotlin {
+    jvm()
+    macosArm64()
+    sourceSets.commonTest.dependencies { implementation(kotlin("test")) }
+}
+</code></pre></div>
+    </li>
+    <li>
+      <h4>Write the Blood function</h4>
+      <p>Create a folder named <code>blood</code> next to <code>build.gradle.kts</code>. The first file describes the package. The second file has the function.</p>
+      <div class="code" id="file-package"><h5>blood/package.blood</h5><pre tabindex="0" role="group" aria-label="blood/package.blood"><code data-file="blood/package.blood" data-copy="package.blood">Package {
+    name: "starter"
+    ffi: Ffi { symbols: ["starter_*"] }
+}
+</code></pre></div>
+      <div class="code" id="file-blood"><h5>blood/temperature.blood</h5><pre tabindex="0" role="group" aria-label="blood/temperature.blood"><code data-file="blood/temperature.blood" data-copy="temperature.blood">namespace starter
+
+@export("starter_celsius_to_fahrenheit")
+pub fn celsius_to_fahrenheit(celsius: f64) -> f64 { celsius * 9.0 / 5.0 + 32.0 }
+</code></pre></div>
+    </li>
+    <li>
+      <h4>Call it from Kotlin</h4>
+      <p>Marrow generates the <code>Bindings</code> object when you build. Your editor can show an error on that name until the first build.</p>
+      <div class="code" id="file-kotlin"><h5>src/commonMain/kotlin/Temperature.kt</h5><pre tabindex="0" role="group" aria-label="src/commonMain/kotlin/Temperature.kt"><code data-file="src/commonMain/kotlin/Temperature.kt" data-copy="Temperature.kt">package com.example.starter
+
+fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(celsius)
+</code></pre></div>
+    </li>
+    <li>
+      <h4>Add a test</h4>
+      <p>The test calls your Kotlin function, which calls Blood.</p>
+      <div class="code" id="file-test"><h5>src/commonTest/kotlin/TemperatureTest.kt</h5><pre tabindex="0" role="group" aria-label="src/commonTest/kotlin/TemperatureTest.kt"><code data-file="src/commonTest/kotlin/TemperatureTest.kt" data-copy="TemperatureTest.kt">package com.example.starter
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class TemperatureTest {
+    @Test fun convertsCelsiusToFahrenheit() {
+        assertEquals(32.0, celsiusToFahrenheit(0.0))
+        assertEquals(212.0, celsiusToFahrenheit(100.0))
+        assertEquals(-40.0, celsiusToFahrenheit(-40.0))
+    }
+}
+</code></pre></div>
+    </li>
+  </ol>
+
+  <h3 id="run"><a href="#run">Run the test</a></h3>
+  <p>Run this command in the <code>starter</code> folder.</p>
+  <div class="code command"><pre tabindex="0" role="group" aria-label="Command to run the tests"><code data-copy="command">./gradlew jvmTest macosArm64Test --continue
+</code></pre></div>
+  <p>The first build downloads Blood and the Kotlin/Native compiler, so it takes longer. The output ends with <code>BUILD SUCCESSFUL</code>.</p>
+  <p>To see that the test calls Blood, change <code>32.0</code> to <code>30.0</code> in <code>temperature.blood</code>. Run the command again. Both <code>jvmTest</code> and <code>macosArm64Test</code> fail. Undo the change, and both pass.</p>
+</section>
+
+<section id="files" aria-labelledby="files-title">
+  <h2 id="files-title"><a href="#files">Files</a></h2>
+  <p>Gradle and Blood look for some exact file names. You choose the other names, and they do not change the name of a Kotlin function.</p>
+  <table class="facts">
+    <thead><tr><th scope="col">File</th><th scope="col">File name</th><th scope="col">What it does</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>settings.gradle.kts</code></th><td>Fixed</td><td>Names the Gradle project and lists the download repositories.</td></tr>
+      <tr><th scope="row"><code>build.gradle.kts</code></th><td>Fixed</td><td>Applies Marrow, connects it to your Blood package, and selects the Kotlin targets.</td></tr>
+      <tr><th scope="row"><code>blood/<wbr>package.blood</code></th><td>Fixed</td><td>Names the Blood package and lists the symbols that it can export.</td></tr>
+      <tr><th scope="row"><code>blood/<wbr>temperature.blood</code></th><td>Your choice</td><td>Has Blood code. Blood reads each <code>.blood</code> file in the package, also in subfolders.</td></tr>
+      <tr><th scope="row"><code>src/commonMain/<wbr>kotlin/<wbr>Temperature.kt</code></th><td>Your choice</td><td>Has the Kotlin functions that all targets share.</td></tr>
+      <tr><th scope="row"><code>src/commonTest/<wbr>kotlin/<wbr>TemperatureTest.kt</code></th><td>Your choice</td><td>Has the tests that run on each target.</td></tr>
+    </tbody>
+  </table>
+  <p>Marrow looks for <code>package.blood</code> in the <code>blood</code> folder. To use a different folder, set <code>source</code> in the <code>marrow</code> block. For example, use <code>source = layout.projectDirectory.dir("native")</code>. One Gradle module can have one Blood package.</p>
+
+  <h3 id="add-a-file"><a href="#add-a-file">Add another function</a></h3>
+  <p>Put a new function in <code>temperature.blood</code> or in a new file. This one is in a new file.</p>
+  <div class="code"><h4>blood/inverse.blood</h4><pre tabindex="0" role="group" aria-label="blood/inverse.blood"><code data-copy="inverse.blood">namespace starter
+
+@export("starter_fahrenheit_to_celsius")
+pub fn fahrenheit_to_celsius(fahrenheit: f64) -> f64 { (fahrenheit - 32.0) * 5.0 / 9.0 }
+</code></pre></div>
+  <p>The next build adds <code>Bindings.fahrenheitToCelsius</code>. You do not change <code>build.gradle.kts</code>. You do not change <code>package.blood</code> either, because the new symbol starts with <code>starter_</code>.</p>
+
+  <h3 id="generated-code"><a href="#generated-code">Generated code</a></h3>
+  <p>To read the generated object after a build, open <code class="path">build/marrow/<wbr>generated/<wbr>common/<wbr>com/<wbr>example/<wbr>starter/<wbr>Bindings.kt</code>. This is its main part. The real file uses import aliases, such as <code>_Double</code> for <code>Double</code>.</p>
+  <div class="code"><pre tabindex="0" role="group" aria-label="Generated Kotlin declaration"><code>package com.example.starter
+
+internal expect object Bindings {
+    fun celsiusToFahrenheit(celsius: Double): Double
+}</code></pre></div>
+  <p>Do not edit this file. Marrow writes it again when your exports change.</p>
+</section>
+
+<section id="naming" aria-labelledby="naming-title">
+  <h2 id="naming-title"><a href="#naming">Naming</a></h2>
+  <p>The Kotlin function name comes from the text inside <code>@export("…")</code>. It does not come from the Blood function name or the file name.</p>
+
+  <figure class="rename">
+    <ol>
+      <li>
+        <p>Start with the exported symbol.</p>
+        <code><span class="library">starter_</span><span>celsius_</span><span>to_</span><span>fahrenheit</span></code>
+      </li>
+      <li>
+        <p>Remove the <code>library</code> name and its underscore.</p>
+        <code><del>starter_</del><span>celsius_</span><span>to_</span><span>fahrenheit</span></code>
+      </li>
+      <li>
+        <p>Remove the other underscores. Start each word after the first with a capital letter.</p>
+        <code class="result"><span>celsius</span><span><b>T</b>o</span><span><b>F</b>ahrenheit</span></code>
+      </li>
+    </ol>
+    <figcaption>In Kotlin, you call <code>Bindings.<wbr>celsiusToFahrenheit(100.0)</code>. The result is <code>212.0</code>.</figcaption>
+  </figure>
+
+  <p>These examples use <code>library = "starter"</code>.</p>
+  <table class="facts pairs">
+    <thead><tr><th scope="col">Exported symbol</th><th scope="col">Kotlin function</th><th scope="col">Reason</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>starter_to_celsius</code></th><td><code>toCelsius</code></td><td>The symbol starts with <code>starter_</code>.</td></tr>
+      <tr><th scope="row"><code>weather_today</code></th><td><code>weatherToday</code></td><td>The symbol does not start with <code>starter_</code>, so Marrow removes nothing.</td></tr>
+      <tr><th scope="row"><code>starters_total</code></th><td><code>startersTotal</code></td><td>Marrow removes only the exact text <code>starter_</code>.</td></tr>
+    </tbody>
+  </table>
+  <p>Marrow keeps parameter names as they are in the C header that Blood writes. A Blood parameter named <code>snake_case</code> has the same name in Kotlin. Blood adds an underscore to C keywords, so <code>register</code> becomes <code>register_</code>.</p>
+
+  <h3 id="must-match"><a href="#must-match">Names that must match</a></h3>
+  <p>Three pairs of names connect the files.</p>
+  <ul class="matches">
+    <li>
+      <p><code>name: "starter"</code><span>blood/package.blood</span></p>
+      <p><code>library = "starter"</code><span>build.gradle.kts</span></p>
+      <p>Both values must be the same.</p>
+    </li>
+    <li>
+      <p><code>symbols: ["starter_*"]</code><span>blood/package.blood</span></p>
+      <p><code>@export("starter_…")</code><span>blood/temperature.blood</span></p>
+      <p>The list must include each exported symbol. An entry is a full symbol or the start of one with <code>*</code> at the end.</p>
+    </li>
+    <li>
+      <p><code>kotlinPackage = "com.example.starter"</code><span>build.gradle.kts</span></p>
+      <p><code>package com.example.starter</code><span>Temperature.kt</span></p>
+      <p>With the same package, you do not need an import. From another package, import <code>Bindings</code>.</p>
+    </li>
+  </ul>
+
+  <p>The starter uses the word <code>starter</code> in many places. This table shows what each name controls.</p>
+  <table class="facts">
+    <thead><tr><th scope="col">Name</th><th scope="col">Where you set it</th><th scope="col">What it controls</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Blood package</th><td><code>name</code> in <code>package.blood</code></td><td>Blood finds the package by this name.</td></tr>
+      <tr><th scope="row">Marrow library</th><td><code>library</code> in <code>build.gradle.kts</code></td><td>The names of the native library files, and the text that Marrow removes from symbols. Start with a lowercase letter. Then use lowercase letters, digits, and underscores.</td></tr>
+      <tr><th scope="row">Exported symbol</th><td><code>@export("…")</code></td><td>The Kotlin function name. Gradle settings also use this symbol.</td></tr>
+      <tr><th scope="row">Kotlin package</th><td><code>kotlinPackage</code> in <code>build.gradle.kts</code></td><td>The package of the generated object.</td></tr>
+      <tr><th scope="row">Generated object</th><td><code>objectName</code> in <code>build.gradle.kts</code>, optional</td><td>The name of the object. The default is <code>Bindings</code>.</td></tr>
+      <tr><th scope="row">Blood namespace</th><td><code>namespace</code> in <code>temperature.blood</code></td><td>How other Blood code refers to the function. It does not change the Kotlin name, and it can differ from the package name.</td></tr>
+      <tr><th scope="row">Blood function</th><td><code>pub fn</code> in <code>temperature.blood</code></td><td>The name for calls from other Blood code. It does not change the Kotlin name.</td></tr>
+      <tr><th scope="row">Gradle project</th><td><code>rootProject.name</code> in <code>settings.gradle.kts</code></td><td>The project name in Gradle. Marrow does not use it.</td></tr>
+    </tbody>
+  </table>
+
+  <h3 id="export-or-pub"><a href="#export-or-pub">@export or pub</a></h3>
+  <p><code>@export</code> and <code>pub</code> do different jobs.</p>
+  <ul class="list">
+    <li><code>@export("symbol")</code> gives the function a C symbol. Marrow makes a Kotlin function for each exported symbol.</li>
+    <li><code>pub</code> makes the function public to other Blood code. A <code>pub fn</code> without <code>@export</code> does not appear in Kotlin.</li>
+  </ul>
+  <p>Marrow does not check for <code>pub</code>. If you add <code>@export</code> to a private function, Kotlin still gets it.</p>
+
+  <h3 id="call-from-kotlin"><a href="#call-from-kotlin">Call it from Kotlin</a></h3>
+  <p>The generated object is <code>internal</code>, so only code in the same Gradle module can use it. The import depends on where your code is.</p>
+  <table class="facts">
+    <thead><tr><th scope="col">Your code</th><th scope="col">Import</th><th scope="col">Call</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Same module, same package</th><td>None</td><td><code>Bindings.<wbr>celsiusToFahrenheit(100.0)</code></td></tr>
+      <tr><th scope="row">Same module, another package</th><td><code>com.example.starter.<wbr>Bindings</code></td><td><code>Bindings.<wbr>celsiusToFahrenheit(100.0)</code></td></tr>
+      <tr><th scope="row">Another module</th><td><code>com.example.starter.<wbr>celsiusToFahrenheit</code></td><td><code>celsiusToFahrenheit(100.0)</code></td></tr>
+    </tbody>
+  </table>
+  <p>Another module calls the public function that you wrote in <code>Temperature.kt</code>. You choose its name, its types, and its checks. It does not need the same name as the generated function.</p>
+
+  <h3 id="change-a-name"><a href="#change-a-name">Change a name</a></h3>
+  <p>You can change the object name and each function name in the build script. Use the exact C symbol to select a function.</p>
+  <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" role="group" aria-label="Marrow block with changed names"><code data-copy="marrow block">marrow {
+    library = "starter"
+    kotlinPackage = "com.example.starter"
+    objectName = "TemperatureBindings"
+    function("starter_celsius_to_fahrenheit") { kotlinName = "toFahrenheit" }
+}
+</code></pre></div>
+  <p>The call is now <code>TemperatureBindings.toFahrenheit(celsius)</code>. Update <code>Temperature.kt</code> to use it.</p>
+  <p>Start a name with a letter. Then use letters A to Z, digits, and underscores. A name cannot be a Kotlin keyword.</p>
+
+  <h3 id="name-conflicts"><a href="#name-conflicts">Name conflicts</a></h3>
+  <ul class="list">
+    <li><strong>Two exports have the same symbol.</strong> Blood stops the build. Give each export a different symbol.</li>
+    <li><strong>Two symbols become the same Kotlin name.</strong> For example, <code>starter_to_celsius</code> and <code>starter_to__celsius</code> both become <code>toCelsius</code>. Marrow stops the build. Set <code>kotlinName</code> for one of them.</li>
+    <li><strong>The Kotlin name is a keyword.</strong> For example, <code>starter_when</code> becomes <code>when</code>. Marrow stops the build. Set <code>kotlinName</code>.</li>
+    <li><strong>The symbol starts with <code>starter_rt_</code>.</strong> Blood uses the library name with <code>_rt_</code> for its runtime. Choose a different symbol.</li>
+    <li><strong>One app has two Blood packages.</strong> Give each package a different <code>library</code> name. Start each symbol with that name, so that the symbols are different too.</li>
+  </ul>
+</section>
+
+<section id="offsets" aria-labelledby="offsets-title">
+  <h2 id="offsets-title"><a href="#offsets">Types and offsets</a></h2>
+  <p>The starter passes one number and gets one number back. A function can also use arrays. With an offset, Blood starts to read partway into an array, and you do not need to copy that part first.</p>
+
+  <h3 id="types"><a href="#types">Supported types</a></h3>
+  <table class="facts pairs">
+    <thead><tr><th scope="col">Blood</th><th scope="col">Kotlin</th><th scope="col">Use it for</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>i8</code>, <code>i16</code>, <code>i32</code>, <code>i64</code></th><td><code>Byte</code>, <code>Short</code>, <code>Int</code>, <code>Long</code></td><td>Parameters and results</td></tr>
+      <tr><th scope="row"><code>u8</code>, <code>u16</code>, <code>u32</code>, <code>u64</code></th><td><code>UByte</code>, <code>UShort</code>, <code>UInt</code>, <code>ULong</code></td><td>Parameters and results</td></tr>
+      <tr><th scope="row"><code>f32</code>, <code>f64</code>, <code>bool</code></th><td><code>Float</code>, <code>Double</code>, <code>Boolean</code></td><td>Parameters and results</td></tr>
+      <tr><th scope="row"><code>[u8]</code></th><td><code>ByteArray</code></td><td>Parameters that Blood reads</td></tr>
+      <tr><th scope="row"><code>mut [u8]</code></th><td><code>ByteArray</code></td><td>Parameters that Blood can change</td></tr>
+    </tbody>
+  </table>
+  <p>Arrays of the other number types also work. Kotlin uses the signed array with the same width, so <code>[u32]</code> is an <code>IntArray</code>.</p>
+  <p>A function returns one number, one Boolean, or nothing. To get an array back, pass a <code>mut</code> array for Blood to fill. Marrow does not support structs, callbacks, async functions, <code>f16</code>, or Boolean arrays.</p>
+  <p>If you export a function that Marrow cannot bind, the build stops. Change the function, or leave it out with <code>exclude("starter_name")</code> in the <code>marrow</code> block. Use its exact symbol.</p>
+
+  <h3 id="grayscale"><a href="#grayscale">Grayscale example</a></h3>
+  <p>The main module of the Marrow repository converts RGB pixels to gray. Each pixel has three bytes in <code>rgb</code> and one byte in <code>gray</code>. This code is not part of the starter.</p>
+  <p>To try it, make a separate module in a new folder. Follow steps 1 to 3 of the <a href="#create">quick start</a> for the settings, the plugin, and the targets. Replace the <code>marrow</code> block with the one below. Then add only <code>native/<wbr>package.blood</code>, <code>native/<wbr>filter.blood</code>, and <a href="#validation"><code>Marrow.kt</code></a> from this example.</p>
+  <div class="code"><h4>native/package.blood</h4><pre tabindex="0" role="group" aria-label="native/package.blood"><code data-copy="native/package.blood">Package {
+    name: "marrow"
+    ffi: Ffi { symbols: ["marrow_*"] }
+}
+</code></pre></div>
+  <div class="code"><h4>native/filter.blood</h4><pre tabindex="0" role="group" aria-label="Grayscale function in native/filter.blood"><code data-copy="grayscale function">namespace marrow
+
+@export("marrow_grayscale")
+pub fn grayscale(rgb: [u8], mut gray: [u8]) {
+    let pixels = rgb[0..gray.len() * 3]
+    for i in 0..gray.len() {
+        let j = i * 3
+        let r = pixels[j].to_u32()
+        let g = pixels[j + 1].to_u32()
+        let b = pixels[j + 2].to_u32()
+        gray[i] = ((77 * r + 150 * g + 29 * b + 128) / 256).to_u8()
+    }
+}
+</code></pre></div>
+  <p>The Blood function has no offset parameter. The build script asks Marrow to add one after <code>rgb</code>.</p>
+  <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" role="group" aria-label="Marrow block with an offset"><code data-copy="marrow block">marrow {
+    library = "marrow"
+    kotlinPackage = "dev.staticvar.marrow"
+    source = layout.projectDirectory.dir("native")
+    function("marrow_grayscale") { offset("rgb") }
+}
+</code></pre></div>
+  <p>The first name is the exported symbol. The second name is the Blood parameter. You can use <code>offset</code> only for an array that Blood reads, not for a <code>mut</code> array.</p>
+
+  <h3 id="argument-order"><a href="#argument-order">Two or three arguments</a></h3>
+  <p>The setting changes the generated function from two arguments to three. The new <code>Int</code> comes directly after its array, and it has no default value.</p>
+  <div class="versus">
+    <div class="code"><h4>Without offset("rgb")</h4><pre tabindex="0" role="group" aria-label="Generated function without an offset"><code>fun grayscale(
+    rgb: ByteArray,
+    gray: ByteArray,
+)</code></pre></div>
+    <div class="code"><h4>With offset("rgb")</h4><pre tabindex="0" role="group" aria-label="Generated function with an offset"><code>fun grayscale(
+    rgb: ByteArray,
+    <mark>rgbOffset: Int</mark>,
+    gray: ByteArray,
+)</code></pre></div>
+  </div>
+  <p>The public Kotlin function in the next example is easier to use. Its offset is last and has the default value <code>0</code>. You can call it with two or three arguments.</p>
+  <div class="code"><pre tabindex="0" role="group" aria-label="Calls with and without an offset"><code>Marrow.grayscale(rgb, gray)             // Public function. Starts at index 0.
+Marrow.grayscale(rgb, gray, offset = 4) // Public function. Skips 4 bytes.
+Bindings.grayscale(rgb, 4, gray)        // Generated function. Skips 4 bytes.</code></pre></div>
+  <p>An offset counts array elements. For a <code>ByteArray</code>, it counts bytes, not pixels. Blood gets all elements from the offset to the end of the array.</p>
+
+  <h3 id="validation"><a href="#validation">Check the input</a></h3>
+  <p>The public function checks its arguments before it calls Blood.</p>
+  <div class="code"><h4>src/commonMain/kotlin/Marrow.kt</h4><pre tabindex="0" role="group" aria-label="src/commonMain/kotlin/Marrow.kt"><code data-copy="Marrow.kt">package dev.staticvar.marrow
+
+object Marrow {
+    /** Reads three RGB bytes per output pixel. Do not access either buffer during this call. */
+    fun grayscale(rgb: ByteArray, gray: ByteArray, offset: Int = 0) {
+        require(rgb !== gray) { "Use separate input and output arrays" }
+        require(offset in 0..rgb.size &amp;&amp; gray.size &lt;= (rgb.size - offset) / 3) {
+            "Not enough RGB data for the requested pixels"
+        }
+        if (gray.isNotEmpty()) Bindings.grayscale(rgb, offset, gray)
+    }
+}
+</code></pre></div>
+  <ul class="list">
+    <li><strong>Separate arrays.</strong> Blood must not read and write the same array. Marrow checks this too, but your own check can give a clearer message.</li>
+    <li><strong>Offset range.</strong> Marrow accepts an offset from <code>0</code> to the array size. Other values throw <code>IllegalArgumentException</code>.</li>
+    <li><strong>Enough data.</strong> Marrow does not know that one gray byte needs three RGB bytes. Without this check, a short <code>rgb</code> array causes an error inside Blood.</li>
+    <li><strong>Empty output.</strong> There is nothing to convert, so the function does not call Blood.</li>
+  </ul>
+  <p>An error inside Blood is called a trap. Marrow throws <code>ArithmeticException</code> for a trap, but some traps end the whole process. A trap can also leak memory, so check the input first.</p>
+</section>
+
+<section id="troubleshooting" aria-labelledby="troubleshooting-title">
+  <h2 id="troubleshooting-title"><a href="#troubleshooting">Troubleshooting</a></h2>
+  <p>Find the text that is most like your error message.</p>
+  <dl class="problems">
+    <div>
+      <dt><code>Plugin [id: 'dev.staticvar.marrow' …] was not found</code></dt>
+      <dd>Add <code>gradlePluginPortal()</code> to <code>pluginManagement</code> in <a href="#file-settings">settings.gradle.kts</a>. Then check the plugin version in <a href="#file-build">build.gradle.kts</a>.</dd>
+    </div>
+    <div>
+      <dt><code>can build Blood packages only on macOS ARM64 with an ARM64 JDK</code></dt>
+      <dd>Gradle runs on another system or with an Intel JDK. Use an Apple silicon Mac, and set <code>JAVA_HOME</code> to an ARM64 JDK 21.</dd>
+    </div>
+    <div>
+      <dt><code>Marrow needs include/jni.h and include/darwin/jni_md.h</code></dt>
+      <dd>Marrow cannot find a full JDK. Install one, or set <code>marrow.jdkHome</code> to its home directory in <code>gradle.properties</code>.</dd>
+    </div>
+    <div>
+      <dt><code>Blood cannot find the dependencies of …: package 'starter' not found</code></dt>
+      <dd>The <code>library</code> value in <code>build.gradle.kts</code> is different from <code>name</code> in <code>package.blood</code>. <a href="#must-match">Make them the same</a>.</dd>
+    </div>
+    <div>
+      <dt><code>ffi.symbols does not admit C symbol …</code></dt>
+      <dd>The <code>symbols</code> list in <code>package.blood</code> does not include the exported symbol. Add the symbol to the list, or start the symbol with <code>starter_</code>.</dd>
+    </div>
+    <div>
+      <dt><code>Unresolved reference 'Bindings'</code></dt>
+      <dd>Run <code>./gradlew generateMarrowBindings</code> and look for the <a href="#generated-code">generated file</a>. If it exists, <a href="#call-from-kotlin">check your package and import</a>. Code in another module cannot use <code>Bindings</code>.</dd>
+    </div>
+    <div>
+      <dt>A function is missing from <code>Bindings</code></dt>
+      <dd>Add <code>@export("starter_…")</code> above the Blood function. <a href="#export-or-pub">The word <code>pub</code> is not enough</a>.</dd>
+    </div>
+    <div>
+      <dt><code>Marrow does not support the …</code></dt>
+      <dd>The function uses a type that Marrow cannot bind. <a href="#types">Use a supported type</a>, or add the <code>exclude</code> line from the message to the <code>marrow</code> block.</dd>
+    </div>
+    <div>
+      <dt><code>Kotlin function name '…' repeated</code> or <code>is a Kotlin keyword</code></dt>
+      <dd>Set <code>kotlinName</code> for one of the functions in the message. <a href="#change-a-name">See how to change a name</a>.</dd>
+    </div>
+    <div>
+      <dt><code>this symbol has settings, but the Blood header does not export it</code></dt>
+      <dd>The text in <code>function("…")</code> is not an exported symbol. Use the full text from <code>@export</code>, such as <code>starter_celsius_to_fahrenheit</code>.</dd>
+    </div>
+    <div>
+      <dt><code>is locked to Blood 0.0.28</code></dt>
+      <dd>Your package, its workspace, or the <code>BLOOD_TOOLCHAIN</code> variable asks for another Blood version. Follow the instruction in the message, or use the Marrow version for that Blood version.</dd>
+    </div>
+    <div>
+      <dt>Gradle runs out of metaspace</dt>
+      <dd>Add this line to <code>gradle.properties</code>. The starter in the repository has the same line.
+        <div class="code"><pre tabindex="0" role="group" aria-label="Memory setting for gradle.properties"><code data-copy="line">org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g
+</code></pre></div>
+      </dd>
+    </div>
+  </dl>
+</section>
+
+<section class="more" aria-labelledby="more-title">
+  <h2 id="more-title">More guides and samples</h2>
+  <ul>
+    <li><a href="https://github.com/static-var/Marrow/tree/main/samples/starter">Starter sample</a><p>The project from the quick start. Its settings file can also use a local build of Marrow.</p></li>
+    <li><a href="https://github.com/static-var/Marrow/tree/main/samples/words">Words sample</a><p>Passes a Kotlin <code>String</code> to Blood and gets one back.</p></li>
+    <li><a href="https://github.com/static-var/Marrow/tree/main/samples/workflows">Workflows sample</a><p>Processes audio, images, and video with number arrays.</p></li>
+    <li><a href="https://github.com/static-var/Marrow#set-up-an-android-app">Set up an Android app</a><p>Install the NDK and select the ARM64 native code.</p></li>
+    <li><a href="https://github.com/static-var/Marrow#compatibility">Compatibility</a><p>All Kotlin targets, with the minimum system versions.</p></li>
+    <li><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change the generated bindings</a><p>Change names, pass text, or exclude exports.</p></li>
+    <li><a href="https://github.com/static-var/Marrow#limits-to-plan-for">Limits</a><p>Traps, threads, text, and minimum versions for Apple apps.</p></li>
+    <li><a href="https://github.com/static-var/Marrow#link-another-c-library">Link another C library</a><p>Use a library such as zlib from your Blood code.</p></li>
+  </ul>
+</section>
+
+</main>
+</div>
+
+<footer>
+  <p><a class="name" href="../">Marrow</a></p>
+  <p><a href="https://github.com/static-var/Marrow">Marrow on GitHub</a><br><a href="https://github.com/anomalyco/blood">Blood on GitHub</a><br><a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a></p>
+  <p>Marrow has the <a href="https://github.com/static-var/Marrow/blob/main/LICENSE">MIT license</a>.<br>The Public Sans font has the <a href="../OFL.txt">SIL Open Font License</a>.</p>
+</footer>
+<p class="unseen" id="status" role="status"></p>
+</body>
+</html>
