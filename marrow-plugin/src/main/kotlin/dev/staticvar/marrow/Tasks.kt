@@ -4,6 +4,7 @@ import dev.staticvar.marrow.bindings.BindingRequest
 import dev.staticvar.marrow.bindings.BloodLibrary
 import dev.staticvar.marrow.bindings.ExportSettings
 import dev.staticvar.marrow.bindings.GeneratedDirectories
+import dev.staticvar.marrow.bindings.checkDistinctExports
 import dev.staticvar.marrow.bindings.checkSameExports
 import dev.staticvar.marrow.bindings.generateBindings
 import dev.staticvar.marrow.bindings.resolve
@@ -13,6 +14,7 @@ import java.nio.file.Files
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileSystemOperations
@@ -229,15 +231,15 @@ abstract class BindingTask : MarrowTask() {
     @get:Input
     abstract val kotlinPackage: Property<String>
 
-    /** See [MarrowExtension.objectName]. */
+    /** See [BloodPackage.objectName]. */
     @get:Input
     abstract val objectName: Property<String>
 
-    /** See [MarrowExtension.function]. */
+    /** See [BloodPackage.function]. */
     @get:Input
     internal abstract val settings: MapProperty<String, ExportSettings>
 
-    /** See [MarrowExtension.exclude]. */
+    /** See [BloodPackage.exclude]. */
     @get:Input
     abstract val excluded: SetProperty<String>
 
@@ -249,12 +251,16 @@ abstract class BindingTask : MarrowTask() {
     internal fun request() = BindingRequest(library.get(), kotlinPackage.get(), objectName.get(), settings.get(), excluded.get())
 }
 
-/** Fails if a target does not export what the shared bindings call. The tasks that use the Blood library of the target need this one. */
+/**
+ * Fails if a target does not export what the shared bindings call, or if another package of the module exports the same function.
+ * The tasks that use the Blood library of the target need this one.
+ */
 @DisableCachingByDefault(because = "Not worth caching")
 abstract class CheckBindings : BindingTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val targetHeader: RegularFileProperty
+    /** The headers of all packages in the module for the target. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val targetHeaders: ConfigurableFileCollection
 
     init {
         // Without this, Gradle runs a task without outputs each time.
@@ -262,7 +268,12 @@ abstract class CheckBindings : BindingTask() {
     }
 
     @TaskAction
-    fun check() = request().checkSameExports(header.get().asFile.readText(), targetHeader.get().asFile.readText())
+    fun check() {
+        val request = request()
+        val headers = targetHeaders.associate { it.nameWithoutExtension to it.readText() }
+        request.checkSameExports(header.get().asFile.readText(), headers.getValue(request.library))
+        request.checkDistinctExports(headers)
+    }
 }
 
 /**

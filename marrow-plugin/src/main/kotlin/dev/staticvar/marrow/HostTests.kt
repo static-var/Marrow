@@ -19,7 +19,7 @@ private const val HOST_LIBRARIES = "marrow-host-libraries"
 private const val LIBRARY_PATH = "java.library.path"
 
 /**
- * Lets the Android host tests of a module call its Blood package and those of the modules that it depends on.
+ * Lets the Android host tests of a module call its Blood packages and those of the modules that it depends on.
  * [MarrowPlugin] applies this plugin, so only modules without a Blood package need it.
  */
 class MarrowHostTestPlugin : Plugin<Project> {
@@ -42,8 +42,8 @@ private fun useHostLibraries(project: Project) {
 }
 
 /** Offers [libraries] to the host tests of the modules that depend on this one. */
-internal fun Configuration.shareHostLibraries(libraries: Provider<Directory>) {
-    outgoing.variants.create(HOST_LIBRARIES) { artifact(libraries) { type = HOST_LIBRARIES } }
+internal fun Configuration.shareHostLibraries(libraries: List<Provider<Directory>>) {
+    outgoing.variants.create(HOST_LIBRARIES) { for (directory in libraries) artifact(directory) { type = HOST_LIBRARIES } }
 }
 
 /** Android host tests run Android bytecode on the JVM, so they need the macOS libraries. */

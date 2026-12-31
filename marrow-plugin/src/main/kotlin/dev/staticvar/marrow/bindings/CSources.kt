@@ -11,7 +11,7 @@ internal val BindingSpec.trapText get() = "${runtimePrefix}_last_trap_msg"
 internal val BindingSpec.trapTextDeclaration get() = runtimeDeclarations.getValue(trapText)
 
 /** The declarations that Blood adds to the header of every package, by symbol. */
-internal val BindingNames.runtimeDeclarations: Map<String, String>
+internal val LibraryNames.runtimeDeclarations: Map<String, String>
     get() = mapOf(
         "${runtimePrefix}_thread_enter" to "extern int32_t ${runtimePrefix}_thread_enter(void);",
         "${runtimePrefix}_thread_leave" to "extern void ${runtimePrefix}_thread_leave(void);",

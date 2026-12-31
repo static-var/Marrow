@@ -88,10 +88,13 @@ internal class BloodCompiler(
     /**
      * The directories of the workspace packages that the package [name] in [source] needs, also indirectly.
      * The lock file of the workspace pins the contents of all other packages.
+     * Fails if the package in [source] has another name, also if [name] is somewhere else in the workspace.
      */
     fun localDependencies(name: String): List<File> {
-        val root = packageInfo(name)
-        val workspace = generateSequence(source) { it.parentFile }.first { it.resolve(root.path!!).canonicalFile == source }
+        val remedy = "The name in $source/package.blood must be '$name'"
+        val root = packageInfo(name, remedy)
+        val workspace = generateSequence(source) { it.parentFile }.firstOrNull { root.path != null && it.resolve(root.path).canonicalFile == source }
+            ?: throw GradleException("Blood finds the package '$name' outside $source. $remedy")
         val packages = mutableMapOf(name to root)
         val pending = ArrayDeque(root.dependencies)
         while (pending.isNotEmpty()) {
@@ -108,14 +111,16 @@ internal class BloodCompiler(
      */
     private class PackageInfo(val path: String?, val dependencies: List<String>)
 
-    private fun packageInfo(name: String): PackageInfo {
+    private fun packageInfo(name: String, remedy: String? = null): PackageInfo {
         val output = ByteArrayOutputStream()
         run("--json", "pkg", "info", name) {
             standardOutput = output
             isIgnoreExitValue = true
         }
         val info = JsonSlurper().parseText(output.toString()) as Map<*, *>
-        if (info["ok"] != true) throw GradleException("Blood cannot find the dependencies of $source: ${info["error"]}")
+        if (info["ok"] != true) {
+            throw GradleException(listOfNotNull("Blood cannot find the dependencies of $source: ${info["error"]}", remedy).joinToString(". "))
+        }
         val origin = info["source"] as Map<*, *>
         val path = if (origin["kind"] == "workspace") origin["path"] as String else null
         return PackageInfo(path, (info["deps"] as List<*>).map { it as String } - "std")

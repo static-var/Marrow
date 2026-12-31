@@ -55,7 +55,12 @@ internal data class BindingSpec(
     val functions: List<BoundFunction>,
 ) : BindingNames {
     val bridgePrefix get() = "${library}_bridge"
-    val cinteropPackage get() = "$kotlinPackage.c"
+
+    /**
+     * Kotlin/Native joins this package and a function name with underscores to name a symbol. The length keeps the symbols of
+     * two libraries apart, even if the name of one starts with the name of the other.
+     */
+    val cinteropPackage get() = "$kotlinPackage.c.p${library.length}_$library"
 
     init {
         requireValidNames()

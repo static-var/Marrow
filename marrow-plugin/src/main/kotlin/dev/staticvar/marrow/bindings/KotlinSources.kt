@@ -4,6 +4,8 @@ import dev.staticvar.marrow.bindings.Parameter.Slice
 import dev.staticvar.marrow.bindings.Parameter.Value
 
 internal fun commonKotlin(spec: BindingSpec) = buildString {
+    // The default class name for the overloads can be the name of another binding object. No object name starts with an underscore.
+    appendLine("@file:kotlin.jvm.JvmName(\"_${spec.objectName}\")")
     appendFileHeader(spec)
     appendImports(
         spec.signatureTypes + listOf(

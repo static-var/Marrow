@@ -261,11 +261,101 @@ class MarrowPluginTest {
         }
         gradle("jvmJar").build()
 
-        val jar = ZipFile(root.resolve("build/libs/consumer-jvm.jar")).use { zip -> zip.entries().toList().map { it.name } }
         assertEquals(
             listOf("consumer/renamed/Probe.class", "consumer/renamed/libprobe_blood.dylib", "consumer/renamed/libprobe_jni.dylib"),
-            jar.filter { "/r" in it && !it.endsWith("/") }.sorted(),
+            jarEntries().filter { "/r" in it && !it.endsWith("/") }.sorted(),
         )
+    }
+
+    @Test fun bindsEveryPackageInTheSourceDirectory() {
+        writeSiblingPackages()
+        // The C helpers of audio_input and audio_input_bridge now have the same name.
+        writeSiblingPackage("audio_input_bridge", "value: i32", "value")
+        // The text overload of AudioText compiles to a class of its own, next to the object AudioTextKt.
+        writeSiblingPackage("audio_text", "bytes: [u8]", "bytes.len().to_i32()")
+        writeSiblingPackage("audio_text_kt", "value: i32", "value - 4")
+        buildScript.edit(
+            "marrow {\n",
+            "marrow {\n    bloodPackage(\"audio_input\") { function(\"audio_input_process\") { kotlinName = \"bridge_process\" } }\n" +
+                "    bloodPackage(\"audio_text\") { function(\"audio_text_process\") { textInput() } }\n",
+        )
+        root.resolve("src/commonMain/kotlin/Division.kt").apply {
+            edit("AudioInput.process(a)", "AudioInputBridge.process(AudioInput.bridge_process(a))")
+            edit(", b)", ", b) * AudioTextKt.process(AudioText.process(\"audio\"))")
+        }
+        val tasks = arrayOf("jvmTest", "macosArm64Test", "runFromJar", "--configuration-cache")
+        assertContains(gradle(*tasks).build().output, "quotient 7")
+
+        val again = gradle(*tasks).build()
+        assertContains(again.output, "Reusing configuration cache.")
+        for (task in listOf("jvmTest", "macosArm64Test")) assertEquals(TaskOutcome.UP_TO_DATE, again.outcome(task), task)
+    }
+
+    @Test fun followsChangedAddedAndRemovedPackages() {
+        writeSiblingPackages()
+        val main = root.resolve("src/jvmMain/kotlin/Main.kt")
+        val division = root.resolve("src/commonMain/kotlin/Division.kt")
+        val run = arrayOf("runFromJar", "compileKotlinMacosArm64", "--configuration-cache")
+        fun mixerFiles() = jarEntries().filter { "mixer" in it.lowercase() }
+        assertContains(gradle(*run).build().output, "quotient 7")
+
+        root.resolve("blood/audio_decoder/audio_decoder.blood").edit("0 - value", "1 - value")
+        val changed = gradle(*run).build().output
+        assertContains(changed, "Reusing configuration cache.")
+        assertContains(changed, "quotient 8")
+        assertEquals(emptyList(), mixerFiles())
+
+        val mixer = "\nfun mix(value: Int) = AudioMixer.process(value)\n"
+        writeSiblingPackage("audio_mixer", "value: i32", "value * 2")
+        division.appendText(mixer)
+        main.edit("divide(42, 6)", "mix(divide(42, 6))")
+        assertContains(gradle(*run).build().output, "quotient 16")
+        assertTrue(mixerFiles().isNotEmpty())
+
+        assertTrue(root.resolve("blood/audio_mixer").deleteRecursively())
+        val removed = gradle(*run, "--continue").buildAndFail()
+        assertContains(removed.output, "Unresolved reference 'AudioMixer'")
+        for (task in listOf("compileKotlinJvm", "compileKotlinMacosArm64")) assertEquals(TaskOutcome.FAILED, removed.outcome(task), task)
+        division.edit(mixer, "")
+        main.edit("mix(divide(42, 6))", "divide(42, 6)")
+        assertContains(gradle(*run).build().output, "quotient 8")
+        assertEquals(emptyList(), mixerFiles())
+    }
+
+    @Test fun changesTheNamesOfOnePackageOnly() {
+        writeSiblingPackages()
+        buildScript.edit(
+            "marrow {\n",
+            """
+            marrow {
+                bloodPackage("audio_input") {
+                    objectName = "Input"
+                    function("audio_input_process") { kotlinName = "read" }
+                }
+
+            """.trimIndent(),
+        )
+        root.resolve("src/commonMain/kotlin/Division.kt").edit("AudioInput.process", "Input.read")
+        assertContains(gradle("runFromJar").build().output, "quotient 7")
+    }
+
+    @Test fun rejectsPackagesThatShareAnObjectName() {
+        writeSiblingPackages()
+        buildScript.edit("marrow {\n", "marrow {\n    bloodPackage(\"audio_decoder\") { objectName = \"Decoder\" }\n")
+        gradle("generateMarrowBindings").build()
+        buildScript.edit("\"Decoder\"", "\"AudioInput\"")
+        assertContains(gradle("generateMarrowBindings").buildAndFail().output, "AudioInput")
+    }
+
+    @Test fun rejectsPackagesThatShareAnExport() {
+        writeSiblingPackages()
+        val decoder = root.resolve("blood/audio_decoder")
+        decoder.resolve("package.blood").edit("audio_decoder_*", "audio_input_process")
+        decoder.resolve("audio_decoder.blood").edit("audio_decoder_process", "audio_input_process")
+        assertContains(gradle("generateMarrowBindings").buildAndFail().output, "audio_input_process")
+        // Each package is valid without the other one.
+        assertTrue(root.resolve("blood/audio_input").deleteRecursively())
+        gradle("generateMarrowBindings").build()
     }
 
     @Test fun followsTheExportsWithoutAChangeToTheBuildScript() {
@@ -758,8 +848,31 @@ class MarrowPluginTest {
         return arrayOf("-Dorg.gradle.java.home=$jdk", "-Porg.gradle.java.installations.auto-detect=false")
     }
 
-    private fun writePackage(name: String, fields: String, code: String) {
-        val directory = root.resolve("libs/$name").apply { mkdirs() }
+    /** Replaces the bound package by two packages that divide together. The build script names only the Kotlin package. */
+    private fun writeSiblingPackages() {
+        assertTrue(root.resolve("blood").deleteRecursively())
+        writeSiblingPackage("audio_input", "value: i32", "0 - value")
+        writeSiblingPackage("audio_decoder", "value: i32, divisor: i32", "0 - value / divisor")
+        val settings = buildScript.readText().substringAfter("marrow {\n").substringBefore("}\n\nkotlin {")
+        buildScript.edit(settings, "    kotlinPackage = \"demo.audio\"\n")
+        root.resolve("src/commonMain/kotlin/Division.kt").writeText(
+            "package consumer\n\nimport demo.audio.*\n\nfun divide(a: Int, b: Int) = AudioDecoder.process(AudioInput.process(a), b)\n",
+        )
+    }
+
+    /** Every such package has a Blood function with the same name. Only the C symbols differ. */
+    private fun writeSiblingPackage(name: String, parameters: String, result: String) = writePackage(
+        name,
+        "ffi: Ffi { symbols: [\"${name}_*\"] }",
+        "@export(\"${name}_process\")\npub fn process($parameters) -> i32 { $result }",
+        parent = "blood",
+    )
+
+    private fun jarEntries() =
+        ZipFile(root.resolve("build/libs/consumer-jvm.jar")).use { zip -> zip.entries().toList().map { it.name } }
+
+    private fun writePackage(name: String, fields: String, code: String, parent: String = "libs") {
+        val directory = root.resolve("$parent/$name").apply { mkdirs() }
         directory.resolve("package.blood").writeText("Package {\n    name: \"$name\"\n    $fields\n}\n")
         directory.resolve("$name.blood").writeText("namespace $name\n\n$code\n")
     }

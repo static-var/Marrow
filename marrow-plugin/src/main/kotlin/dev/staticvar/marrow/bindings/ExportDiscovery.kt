@@ -72,6 +72,21 @@ internal fun BindingRequest.checkSameExports(canonical: String, other: String) {
     }
 }
 
+/**
+ * Fails if another package declares a function of this one. [headers] has the headers of all packages for one target, by library.
+ * Excluded exports count too, because the Blood libraries contain them and one binary can link the libraries of all packages.
+ */
+internal fun LibraryNames.checkDistinctExports(headers: Map<String, String>) {
+    val own = readDeclarations(headers.getValue(library)).map { it.symbol }.toSet()
+    val problems = (headers - library).flatMap { (other, header) ->
+        BloodLibrary(other).readDeclarations(header).filter { it.symbol in own }.map { "  ${it.symbol}: also in '$other'" }
+    }
+    require(problems.isEmpty()) {
+        "Other Blood packages of this module export the same C symbols as '$library':\n${problems.joinToString("\n")}\n" +
+            "Export each symbol from one package only. exclude does not remove a symbol from a Blood library"
+    }
+}
+
 private val BindingSpec.declarations get() = functions.associate { it.symbol to it.declaration }
 
 private class Export(val declaration: String, val returns: String, val symbol: String, val arguments: String)
@@ -99,7 +114,7 @@ private val notFunctions = Regex(
 private val function = Regex("""extern ([\w *]*[ *])(\w+)\(([^()]*)\);""")
 
 /** Blood writes one declaration per line. Any other text may hide an export, so it is an error. */
-private fun BindingNames.readExports(header: String): List<Export> {
+private fun LibraryNames.readDeclarations(header: String): List<Export> {
     val lines = header.replace(notFunctions, "").lines().filter(String::isNotBlank)
     val declarations = lines.map { line ->
         val match = requireNotNull(function.matchEntire(line)) { "Marrow cannot read this line in the Blood header for '$library': $line" }
@@ -108,8 +123,12 @@ private fun BindingNames.readExports(header: String): List<Export> {
     }
     val repeated = declarations.groupBy { it.symbol }.filterValues { it.size > 1 }.keys
     require(repeated.isEmpty()) { "The Blood header for '$library' repeats declarations: ${repeated.joinToString()}" }
+    return declarations
+}
 
-    val (runtime, exports) = declarations.partition { it.symbol in runtimeDeclarations }
+/** The functions in [header] that do not belong to the Blood runtime. */
+private fun LibraryNames.readExports(header: String): List<Export> {
+    val (runtime, exports) = readDeclarations(header).partition { it.symbol in runtimeDeclarations }
     val missing = runtimeDeclarations.values - runtime.map { it.declaration }.toSet()
     require(missing.isEmpty()) { "The Blood header for '$library' does not have these runtime declarations:\n${missing.joinToString("\n")}" }
     return exports

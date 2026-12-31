@@ -1,6 +1,7 @@
 package dev.staticvar.marrow
 
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
+import dev.staticvar.marrow.bindings.BloodLibrary
 import dev.staticvar.marrow.bindings.ExportSettings
 import dev.staticvar.marrow.bindings.TextOverload
 import dev.staticvar.marrow.bindings.defaultObjectName
@@ -10,6 +11,7 @@ import org.gradle.api.Action
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.Property
@@ -35,23 +37,14 @@ internal const val MACOS_VERSION = "15.0"
 internal const val IOS_VERSION = "17.4"
 
 /**
- * The Blood package that this module binds.
+ * How Marrow binds one Blood package.
  *
  * Marrow binds every function that the package exports. An export that Marrow cannot bind stops the build until the package
  * changes or [exclude] names the export.
  */
-abstract class MarrowExtension @Inject constructor(private val objects: ObjectFactory) {
-    /** The name in `package.blood`. The names of the native libraries and the default [objectName] derive from it. */
-    abstract val library: Property<String>
-
-    /** The Kotlin package of the generated object. */
-    abstract val kotlinPackage: Property<String>
-
-    /** The name of the generated object. The default is [library] in Pascal case: `image_processor` becomes `ImageProcessor`. */
+abstract class BloodPackage @Inject constructor(private val objects: ObjectFactory) {
+    /** The name of the generated object. The default is the name of the package in Pascal case: `image_processor` becomes `ImageProcessor`. */
     abstract val objectName: Property<String>
-
-    /** The directory with `package.blood`. The default is `blood` in the project directory. */
-    abstract val source: DirectoryProperty
 
     private val functions = mutableMapOf<String, MarrowFunction>()
     internal val settings: Map<String, ExportSettings> get() = functions.mapValues { it.value.settings }
@@ -65,12 +58,65 @@ abstract class MarrowExtension @Inject constructor(private val objects: ObjectFa
     /** Changes the binding of the export with this C symbol. */
     fun function(symbol: String, configure: Action<MarrowFunction>) =
         configure.execute(functions.getOrPut(symbol) { objects.newInstance<MarrowFunction>() })
+}
+
+/**
+ * The Blood packages that this module binds.
+ *
+ * If `blood` in the project directory has no `package.blood` but directories inside it do, Marrow binds the package in each of
+ * these directories. A directory must have the name of its package. [bloodPackage] changes the bindings of one of them.
+ *
+ * Otherwise the module has one package. [library], [source] and the settings of [BloodPackage] in this extension apply to it.
+ */
+abstract class MarrowExtension @Inject constructor(objects: ObjectFactory, packageNames: List<String>) : BloodPackage(objects) {
+    /** The packages in the directories of `blood`, by name. Empty if the module has one package. */
+    internal val packages = packageNames.associateWith { name ->
+        objects.newInstance<BloodPackage>().apply { objectName.convention(defaultObjectName(name)) }
+    }
+
+    /** The name in `package.blood`. The names of the native libraries and the default [objectName] derive from it. */
+    abstract val library: Property<String>
+
+    /** The Kotlin package of the generated objects. */
+    abstract val kotlinPackage: Property<String>
+
+    /** The directory with `package.blood`. The default is `blood` in the project directory. */
+    abstract val source: DirectoryProperty
+
+    /** Changes the bindings of the package in the directory [name] of `blood`. */
+    fun bloodPackage(name: String, configure: Action<BloodPackage>) = configure.execute(
+        packages[name] ?: throw GradleException(
+            "Marrow has no Blood package '$name' to configure. Its packages in the directories of blood: " +
+                "${packages.keys.joinToString().ifEmpty { "none" }}. Such a package needs the file blood/$name/package.blood, " +
+                "and blood/package.blood must not exist.",
+        ),
+    )
+
+    /** Fails if the settings do not fit [packages]. The answer is final only after the build script has run. */
+    internal fun checkPackages() {
+        val misplaced = listOfNotNull(
+            "library".takeIf { library.isPresent },
+            "source".takeIf { source.isPresent },
+            "objectName".takeIf { objectName.isPresent },
+            "function".takeIf { settings.isNotEmpty() },
+            "exclude".takeIf { excluded.isNotEmpty() },
+        )
+        if (misplaced.isNotEmpty()) throw GradleException(
+            "Marrow binds each package in the directories of blood: ${packages.keys.joinToString()}. " +
+                "But the marrow block has settings for a single package: ${misplaced.joinToString()}. Remove library and source, " +
+                "and move objectName, function and exclude to bloodPackage(\"<name>\") { }.",
+        )
+        requireDistinct(packages.mapValues { it.value.objectName.get() }, "Set another objectName for all but one of them.")
+    }
 
     /**
      * The version of an NDK in the Android SDK that the Android plugin uses.
      * The default is the Gradle property `marrow.ndkVersion`, then `30.0.16248370`.
      */
     abstract val ndkVersion: Property<String>
+
+    /** The directory of that NDK. It has a value only if the module has an Android target. */
+    internal abstract val ndk: Property<String>
 
     /**
      * The `bin` directory of an LLVM with `ld.lld`, for Linux targets.
@@ -151,7 +197,28 @@ abstract class MarrowFunction {
 }
 
 /**
- * Builds one Blood package for the targets of a Kotlin Multiplatform module and adds the generated bindings to it.
+ * The names of the packages in the directories of [directory]. Empty if [directory] itself is a package.
+ * These file checks are inputs of the configuration cache, so Gradle notices when a package comes or goes.
+ */
+private fun findPackages(directory: File): List<String> {
+    fun File.isPackage() = resolve("package.blood").isFile
+    if (directory.isPackage()) return emptyList()
+    val names = directory.listFiles().orEmpty().filter { it.isPackage() }.map { BloodLibrary(it.name).library }.sorted()
+    requireDistinct(names.associateWith(::defaultObjectName), "Rename all but one of them.")
+    return names
+}
+
+/** Fails if two packages, the keys, have the same name for Kotlin. macOS ignores case in the names of class files and directories. */
+private fun requireDistinct(kotlinNames: Map<String, String>, remedy: String) {
+    val sharing = kotlinNames.entries.groupBy { it.value.lowercase() }.values.firstOrNull { it.size > 1 } ?: return
+    throw GradleException(
+        "The Blood packages ${sharing.joinToString(" and ") { it.key }} cannot share the Kotlin name " +
+            "${sharing.map { it.value }.distinct().joinToString(" or ")}. $remedy",
+    )
+}
+
+/**
+ * Builds the Blood packages of a Kotlin Multiplatform module for its targets and adds the generated bindings to it.
  *
  * The first task that needs Blood installs the version that this plugin is locked to in the Gradle user home. It downloads the
  * official archive, or copies the one at the path in the Gradle property `marrow.toolchainArchive`, relative to the settings directory.
@@ -159,36 +226,56 @@ abstract class MarrowFunction {
 class MarrowPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         project.pluginManager.apply("org.jetbrains.kotlin.multiplatform")
-        val marrow = project.extensions.create<MarrowExtension>("marrow")
-        marrow.objectName.convention(marrow.library.map(::defaultObjectName))
-        marrow.source.convention(project.layout.projectDirectory.dir("blood"))
+        val blood = project.layout.projectDirectory.dir("blood")
+        val marrow = project.extensions.create<MarrowExtension>("marrow", findPackages(blood.asFile))
         marrow.ndkVersion.convention(project.providers.gradleProperty("marrow.ndkVersion").orElse("30.0.16248370"))
         marrow.llvmBin.convention(project.layout.dir(project.providers.environmentVariable("BLOOD_LLVM_BIN").map(::File)))
         marrow.jdkHome.convention(project.layout.settingsDirectory.dir(project.providers.gradleProperty("marrow.jdkHome")))
-        val tasks = MarrowTasks(project, marrow)
+
+        val packages = mutableListOf<MarrowTasks>()
+        if (marrow.packages.isEmpty()) {
+            marrow.objectName.convention(marrow.library.map(::defaultObjectName))
+            marrow.source.convention(blood)
+            packages += MarrowTasks(project, marrow, packages, marrow, marrow.library, marrow.source)
+        } else {
+            marrow.packages.mapTo(packages) { (name, settings) ->
+                val library = project.provider {
+                    marrow.checkPackages()
+                    name
+                }
+                val source = project.provider { blood.dir(name) }
+                MarrowTasks(project, marrow, packages, settings, library, source, defaultObjectName(name), "marrow/$name")
+            }
+            project.tasks.register("generateMarrowBindings") {
+                dependsOn(packages.map { it.generate })
+                dependsOn(project.provider { packages.map { it.sharedCheck } })
+            }
+        }
 
         val kotlin = project.extensions.getByType<KotlinMultiplatformExtension>()
-        kotlin.sourceSets.named("commonMain") { this.kotlin.srcDir(tasks.generate.flatMap { it.common }) }
-        kotlin.targets.configureEach { bind(project, tasks) }
-        project.pluginManager.withPlugin(ANDROID_PLUGIN) { packageForAndroid(project, tasks) }
+        kotlin.sourceSets.named("commonMain") { for (tasks in packages) this.kotlin.srcDir(tasks.generate.flatMap { it.common }) }
+        kotlin.targets.configureEach { bind(project, packages) }
+        project.pluginManager.withPlugin(ANDROID_PLUGIN) { packageForAndroid(project, marrow, packages) }
         project.pluginManager.apply(MarrowHostTestPlugin::class.java)
     }
 }
 
-private fun KotlinTarget.bind(project: Project, tasks: MarrowTasks) {
+private fun KotlinTarget.bind(project: Project, packages: List<MarrowTasks>) {
     when (platformType) {
         KotlinPlatformType.common -> return
         KotlinPlatformType.jvm -> main {
-            defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.jvm })
-            defaultSourceSet.resources.srcDir(tasks.jni(NativeTarget.JVM).flatMap { it.outputDirectory })
+            for (tasks in packages) {
+                defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.jvm })
+                defaultSourceSet.resources.srcDir(tasks.jni(NativeTarget.JVM).flatMap { it.outputDirectory })
+            }
         }
         KotlinPlatformType.androidJvm -> {
             if (!project.pluginManager.hasPlugin(ANDROID_PLUGIN)) throw GradleException("Marrow needs the $ANDROID_PLUGIN plugin")
-            main { defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.jni }) }
-            val libraries = tasks.sharedJni.flatMap { it.libraries }
+            main { for (tasks in packages) defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.jni }) }
+            val libraries = packages.map { tasks -> tasks.sharedJni.flatMap { it.libraries } }
             project.configurations.named { it == runtimeElementsConfigurationName }.configureEach { shareHostLibraries(libraries) }
         }
-        KotlinPlatformType.native -> bindNative(this as KotlinNativeTarget, project, tasks)
+        KotlinPlatformType.native -> bindNative(this as KotlinNativeTarget, project, packages)
         else -> unsupported(this)
     }
 }
@@ -201,7 +288,7 @@ private fun unsupported(target: KotlinTarget): Nothing = throw GradleException(
 private fun KotlinTarget.main(configure: KotlinCompilation<*>.() -> Unit) =
     compilations.matching { it.name == KotlinCompilation.MAIN_COMPILATION_NAME }.configureEach { configure() }
 
-private fun bindNative(target: KotlinNativeTarget, project: Project, tasks: MarrowTasks) {
+private fun bindNative(target: KotlinNativeTarget, project: Project, packages: List<MarrowTasks>) {
     val nativeTarget = when (target.konanTarget) {
         KonanTarget.MACOS_ARM64 -> NativeTarget.MACOS
         KonanTarget.IOS_ARM64 -> NativeTarget.IOS
@@ -210,62 +297,74 @@ private fun bindNative(target: KotlinNativeTarget, project: Project, tasks: Marr
         KonanTarget.LINUX_ARM64 -> NativeTarget.LINUX_ARM64
         else -> unsupported(target)
     }
-    val blood = tasks.blood(nativeTarget).flatMap { it.outputDirectory }
-    val check = tasks.check(nativeTarget)
-    val c = tasks.generate.flatMap { it.c }
     if (target.konanTarget.family.isAppleFamily) {
         target.compilerOptions.freeCompilerArgs.add(
             "-Xoverride-konan-properties=minVersion.macos=$MACOS_VERSION;minVersion.ios=$IOS_VERSION",
         )
     }
-    target.main {
-        defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.native })
-        val interop = (this as KotlinNativeCompilation).cinterops.create("marrow") {
-            definitionFile.set(c.flatMap { directory -> tasks.library.map { directory.file("$it.def") } })
-            includeDirs(c, blood)
-            extraOpts("-libraryPath", blood.get().asFile.path)
-        }
-        project.tasks.named(interop.interopProcessingTaskName) {
-            dependsOn(check)
-            inputs.dir(c).withPathSensitivity(PathSensitivity.RELATIVE)
-            inputs.dir(blood).withPathSensitivity(PathSensitivity.RELATIVE)
+    for (tasks in packages) {
+        val blood = tasks.blood(nativeTarget).flatMap { it.outputDirectory }
+        val check = tasks.check(nativeTarget)
+        val c = tasks.generate.flatMap { it.c }
+        target.main {
+            defaultSourceSet.kotlin.srcDir(tasks.generate.flatMap { it.native })
+            val interop = (this as KotlinNativeCompilation).cinterops.create("marrow${tasks.taskSuffix}") {
+                definitionFile.set(c.flatMap { directory -> tasks.library.map { directory.file("$it.def") } })
+                includeDirs(c, blood)
+                extraOpts("-libraryPath", blood.get().asFile.path)
+            }
+            project.tasks.named(interop.interopProcessingTaskName) {
+                dependsOn(check)
+                inputs.dir(c).withPathSensitivity(PathSensitivity.RELATIVE)
+                inputs.dir(blood).withPathSensitivity(PathSensitivity.RELATIVE)
+            }
         }
     }
 }
 
-private fun packageForAndroid(project: Project, tasks: MarrowTasks) {
+private fun packageForAndroid(project: Project, marrow: MarrowExtension, packages: List<MarrowTasks>) {
     val android = project.extensions.getByType<KotlinMultiplatformAndroidComponentsExtension>()
-    tasks.ndk.set(
-        android.sdkComponents.sdkDirectory.zip(tasks.ndkVersion) { sdk, version -> sdk.dir("ndk/$version").asFile.path },
+    marrow.ndk.set(
+        android.sdkComponents.sdkDirectory.zip(marrow.ndkVersion) { sdk, version -> sdk.dir("ndk/$version").asFile.path },
     )
     android.onVariants { variant ->
         if (variant.minSdk.apiLevel < ANDROID_API) throw GradleException("Marrow needs minSdk $ANDROID_API or later")
-        checkNotNull(variant.sources.jniLibs)
-            .addGeneratedSourceDirectory(tasks.jni(NativeTarget.ANDROID)) { it.outputDirectory }
-        // MarrowHostTestPlugin gives these libraries to the tests.
-        if (variant.hostTests.isNotEmpty()) tasks.jni(NativeTarget.JVM)
+        val jniLibs = checkNotNull(variant.sources.jniLibs)
+        for (tasks in packages) {
+            jniLibs.addGeneratedSourceDirectory(tasks.jni(NativeTarget.ANDROID)) { it.outputDirectory }
+            // MarrowHostTestPlugin gives these libraries to the tests.
+            if (variant.hostTests.isNotEmpty()) tasks.jni(NativeTarget.JVM)
+        }
     }
 }
 
-/** Registers a task when the first target asks for it. */
-private class MarrowTasks(private val project: Project, private val marrow: MarrowExtension) {
-    val library: Provider<String> get() = marrow.library
-    val ndkVersion: Provider<String> get() = marrow.ndkVersion
-
-    /** Path of the NDK. It has a value only if the module has an Android target. */
-    val ndk: Property<String> = project.objects.property(String::class.java)
-
+/** The tasks for one Blood package. Registers a task when the first target asks for it. */
+private class MarrowTasks(
+    private val project: Project,
+    private val marrow: MarrowExtension,
+    /** The tasks for all packages of the module, also this one. */
+    private val packages: List<MarrowTasks>,
+    private val settings: BloodPackage,
+    val library: Provider<String>,
+    private val source: Provider<Directory>,
+    /** Tells the tasks of several packages apart. */
+    val taskSuffix: String = "",
+    buildPath: String = "marrow",
+) {
     /** The targets that this module builds for its own use. The first one supplies the header. */
     private val ownTargets = sortedSetOf<NativeTarget>()
     private val blood = mutableMapOf<NativeTarget, TaskProvider<BuildBlood>>()
     private val checks = mutableMapOf<NativeTarget, TaskProvider<CheckBindings>>()
     private val jni = mutableMapOf<NativeTarget, TaskProvider<LinkJni>>()
-    private val output = project.layout.buildDirectory.dir("marrow")
+    private val output = project.layout.buildDirectory.dir(buildPath)
 
-    val generate: TaskProvider<GenerateBindings> = project.tasks.register<GenerateBindings>("generateMarrowBindings") {
+    val generate: TaskProvider<GenerateBindings> = project.tasks.register<GenerateBindings>("generateMarrowBindings$taskSuffix") {
         readExports()
         outputDirectory.set(output.map { it.dir("generated") })
     }
+
+    /** The check of the target that supplies the header. */
+    val sharedCheck: TaskProvider<CheckBindings> get() = checks.getValue(ownTargets.first())
 
     /** The macOS libraries for the host tests of other modules. An Android build of this module does not need them. */
     val sharedJni: TaskProvider<LinkJni> get() = linkJni(NativeTarget.JVM)
@@ -282,26 +381,26 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
 
     /** Every task that uses the Blood library of a target depends on this task. */
     fun check(target: NativeTarget): TaskProvider<CheckBindings> = checks.getOrPut(target) {
-        val bloodTask = buildBlood(target)
-        project.tasks.register<CheckBindings>("checkMarrowBindings${target.taskSuffix}") {
+        val bloodTasks = packages.map { it.buildBlood(target) }
+        project.tasks.register<CheckBindings>("checkMarrowBindings$taskSuffix${target.taskSuffix}") {
             readExports()
-            targetHeader.set(bloodTask.flatMap { it.header })
+            targetHeaders.from(bloodTasks.map { task -> task.flatMap { it.header } })
         }
     }
 
     private fun BindingTask.readExports() {
-        library.set(marrow.library)
+        library.set(this@MarrowTasks.library)
         kotlinPackage.set(marrow.kotlinPackage)
-        objectName.set(marrow.objectName)
-        settings.set(project.provider { marrow.settings })
-        excluded.set(project.provider { marrow.excluded })
+        objectName.set(this@MarrowTasks.settings.objectName)
+        settings.set(project.provider { this@MarrowTasks.settings.settings })
+        excluded.set(project.provider { this@MarrowTasks.settings.excluded })
         header.set(project.provider { blood.getValue(ownTargets.first()) }.flatMap { it }.flatMap { it.header })
     }
 
     private fun buildBlood(target: NativeTarget) = blood.getOrPut(target) {
-        project.tasks.register<BuildBlood>("buildBlood${target.taskSuffix}") {
-            library.set(marrow.library)
-            source.set(marrow.source)
+        project.tasks.register<BuildBlood>("buildBlood$taskSuffix${target.taskSuffix}") {
+            library.set(this@MarrowTasks.library)
+            source.set(this@MarrowTasks.source)
             toolchainCache.set(project.gradle.gradleUserHomeDir.resolve("caches/marrow/blood"))
             toolchainArchive.set(
                 project.layout.settingsDirectory.file(project.providers.gradleProperty(BloodInstaller.ARCHIVE_PROPERTY)),
@@ -313,7 +412,7 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
             bloodSettings.set(project.providers.environmentVariablesPrefixedBy("BLOOD_").map(::userSettings))
             requestedToolchain.set(project.providers.environmentVariable("BLOOD_TOOLCHAIN"))
             this.target.set(target)
-            if (target == NativeTarget.ANDROID) ndk.set(this@MarrowTasks.ndk)
+            if (target == NativeTarget.ANDROID) ndk.set(marrow.ndk)
             if (target.isLinux) {
                 val kotlinNative = project.tasks.named<KotlinNativeDownloadTask>("downloadKotlinNativeDistribution")
                 llvmBin.set(marrow.llvmBin.map { it.asFile.path })
@@ -329,15 +428,15 @@ private class MarrowTasks(private val project: Project, private val marrow: Marr
     private fun linkJni(target: NativeTarget) = jni.getOrPut(target) {
         val bloodTask = buildBlood(target)
         val check = check(target)
-        project.tasks.register<LinkJni>("linkJni${target.taskSuffix}") {
+        project.tasks.register<LinkJni>("linkJni$taskSuffix${target.taskSuffix}") {
             dependsOn(check)
-            library.set(marrow.library)
+            library.set(this@MarrowTasks.library)
             kotlinPackage.set(marrow.kotlinPackage)
             this.target.set(target)
             blood.set(bloodTask.flatMap { it.outputDirectory })
             sources.set(generate.flatMap { it.c })
             if (target == NativeTarget.ANDROID) {
-                ndk.set(this@MarrowTasks.ndk)
+                ndk.set(marrow.ndk)
             } else {
                 jdkHome.set(marrow.jdkHome)
             }
