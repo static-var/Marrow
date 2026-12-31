@@ -16,15 +16,15 @@ private fun kotlinDownmix(stereo: ShortArray, mono: ShortArray) {
 
 private fun bloodDownmix(stereo: ShortArray, mono: ShortArray) {
     require(stereo.size == mono.size * 2)
-    Bindings.downmix(stereo, mono)
+    Launch.downmix(stereo, mono)
 }
 
 /** The idiomatic Kotlin count. It is not tuned for speed. */
 private fun kotlinLineBreaks(text: ByteArray): Int = text.count { it == LINE_BREAK }
 
-private fun bloodLineBreaks(text: ByteArray): Int = Bindings.lineBreaks(text).toInt()
+private fun bloodLineBreaks(text: ByteArray): Int = Launch.lineBreaks(text).toInt()
 
-private fun bloodLineBreaksLoop(text: ByteArray): Int = Bindings.lineBreaksLoop(text).toInt()
+private fun bloodLineBreaksLoop(text: ByteArray): Int = Launch.lineBreaksLoop(text).toInt()
 
 /** The time per call and a checksum of all results. */
 private class Batch(val ns: Double, val checksum: Long)

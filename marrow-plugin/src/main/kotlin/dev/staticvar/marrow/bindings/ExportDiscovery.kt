@@ -12,7 +12,7 @@ import java.io.Serializable
 internal data class BindingRequest(
     override val library: String,
     override val kotlinPackage: String,
-    override val objectName: String = "Bindings",
+    override val objectName: String = defaultObjectName(library),
     val settings: Map<String, ExportSettings> = emptyMap(),
     val excluded: Set<String> = emptySet(),
 ) : BindingNames {
@@ -25,7 +25,7 @@ internal data class BindingRequest(
 
 /** What the header cannot tell about one export. */
 internal data class ExportSettings(
-    /** The default is the symbol without the library prefix, in lower camel case. */
+    /** The default is the symbol in lower camel case, without the library prefix if it has one. */
     val kotlinName: String? = null,
     val text: TextOverload? = null,
     /** Names of the slices that get [ReadSlice.offset]. */
@@ -178,7 +178,11 @@ private fun readSlice(pointer: String, length: String?): Parameter.Slice? {
 
 private fun scalar(c: String) = Scalar.entries.find { it.c == c }
 
+/** The name of the generated object for a Blood package: `image_processor` becomes `ImageProcessor`. */
+internal fun defaultObjectName(library: String): String = library.toPascalCase()
+
 private fun BindingNames.defaultKotlinName(symbol: String): String =
-    symbol.removePrefix("${library}_").split('_').filter(String::isNotEmpty)
-        .joinToString("") { word -> word.replaceFirstChar(Char::uppercaseChar) }
-        .replaceFirstChar(Char::lowercaseChar)
+    symbol.removePrefix("${library}_").toPascalCase().replaceFirstChar(Char::lowercaseChar)
+
+private fun String.toPascalCase() =
+    split('_').filter(String::isNotEmpty).joinToString("") { word -> word.replaceFirstChar(Char::uppercaseChar) }

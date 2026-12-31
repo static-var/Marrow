@@ -253,12 +253,17 @@ class MarrowPluginTest {
     @Test fun removesFilesOfAnEarlierBinding() {
         gradle("jvmJar").build()
         buildScript.edit("consumer.raw", "consumer.renamed")
-        root.resolve("src/commonMain/kotlin/Division.kt").edit("consumer.raw", "consumer.renamed")
+        // Without an explicit name, the object has the name of the library.
+        buildScript.edit("    objectName = \"Raw\"\n", "")
+        root.resolve("src/commonMain/kotlin/Division.kt").apply {
+            edit("consumer.raw", "consumer.renamed")
+            edit("Raw", "Probe")
+        }
         gradle("jvmJar").build()
 
         val jar = ZipFile(root.resolve("build/libs/consumer-jvm.jar")).use { zip -> zip.entries().toList().map { it.name } }
         assertEquals(
-            listOf("consumer/renamed/Raw.class", "consumer/renamed/libprobe_blood.dylib", "consumer/renamed/libprobe_jni.dylib"),
+            listOf("consumer/renamed/Probe.class", "consumer/renamed/libprobe_blood.dylib", "consumer/renamed/libprobe_jni.dylib"),
             jar.filter { "/r" in it && !it.endsWith("/") }.sorted(),
         )
     }

@@ -3,6 +3,7 @@ package dev.staticvar.marrow
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import dev.staticvar.marrow.bindings.ExportSettings
 import dev.staticvar.marrow.bindings.TextOverload
+import dev.staticvar.marrow.bindings.defaultObjectName
 import java.io.File
 import javax.inject.Inject
 import org.gradle.api.Action
@@ -40,13 +41,13 @@ internal const val IOS_VERSION = "17.4"
  * changes or [exclude] names the export.
  */
 abstract class MarrowExtension @Inject constructor(private val objects: ObjectFactory) {
-    /** The name in `package.blood`. The names of the native libraries derive from it. */
+    /** The name in `package.blood`. The names of the native libraries and the default [objectName] derive from it. */
     abstract val library: Property<String>
 
     /** The Kotlin package of the generated object. */
     abstract val kotlinPackage: Property<String>
 
-    /** The name of the generated object. The default is `Bindings`. */
+    /** The name of the generated object. The default is [library] in Pascal case: `image_processor` becomes `ImageProcessor`. */
     abstract val objectName: Property<String>
 
     /** The directory with `package.blood`. The default is `blood` in the project directory. */
@@ -87,7 +88,7 @@ abstract class MarrowExtension @Inject constructor(private val objects: ObjectFa
 
 /** What the Blood header cannot tell about one export. */
 abstract class MarrowFunction {
-    /** The default is the C symbol without the library name in front, in lower camel case. */
+    /** The default is the C symbol in lower camel case, without `<library>_` in front if it has that prefix. */
     abstract val kotlinName: Property<String>
 
     private var text: TextOverload? = null
@@ -159,7 +160,7 @@ class MarrowPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         project.pluginManager.apply("org.jetbrains.kotlin.multiplatform")
         val marrow = project.extensions.create<MarrowExtension>("marrow")
-        marrow.objectName.convention("Bindings")
+        marrow.objectName.convention(marrow.library.map(::defaultObjectName))
         marrow.source.convention(project.layout.projectDirectory.dir("blood"))
         marrow.ndkVersion.convention(project.providers.gradleProperty("marrow.ndkVersion").orElse("30.0.16248370"))
         marrow.llvmBin.convention(project.layout.dir(project.providers.environmentVariable("BLOOD_LLVM_BIN").map(::File)))

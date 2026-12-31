@@ -19,6 +19,6 @@ object StereoWav {
         require(left.size == right.size) { "The channels need the same number of samples" }
         require(sampleRate in 1..MAX_SAMPLE_RATE) { "The sample rate must be from 1 to $MAX_SAMPLE_RATE" }
         require(wav.size == size(left.size)) { "The output has the wrong size" }
-        Bindings.muxStereoWav(left, right, sampleRate.toUInt(), wav)
+        Workflows.muxStereoWav(left, right, sampleRate.toUInt(), wav)
     }
 }

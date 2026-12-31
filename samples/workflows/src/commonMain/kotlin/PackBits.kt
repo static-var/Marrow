@@ -13,7 +13,7 @@ object PackBits {
     /** Writes to the start of [packed], which needs [maxEncodedSize] bytes. Returns the encoded size. */
     fun encode(bytes: ByteArray, packed: ByteArray): Int {
         require(packed.size >= maxEncodedSize(bytes.size)) { "The output is too small" }
-        return Bindings.packBits(bytes, packed).toInt()
+        return Workflows.packBits(bytes, packed).toInt()
     }
 
     /**
@@ -23,7 +23,7 @@ object PackBits {
      */
     fun decode(packed: ByteArray, bytes: ByteArray, packedSize: Int = packed.size): Int {
         require(packedSize in 0..packed.size) { "The packed size is outside the array" }
-        val size = Bindings.unpackBits(packed, packedSize.toULong(), bytes)
+        val size = Workflows.unpackBits(packed, packedSize.toULong(), bytes)
         require(size != -1L) { "The PackBits data is incomplete" }
         require(size != -2L) { "The output is too small" }
         return size.toInt()

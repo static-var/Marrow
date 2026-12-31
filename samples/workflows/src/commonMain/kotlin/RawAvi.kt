@@ -39,7 +39,7 @@ class RawAvi(val width: Int, val height: Int, val frameRate: Int, val sampleRate
         require(pcm.size == sampleCount(frames)) { "The audio and video need the same duration" }
         require(rgb !== avi) { "Use separate input and output arrays" }
         require(avi.size >= size(frames)) { "The output is too small" }
-        return Bindings.muxAvi(
+        return Workflows.muxAvi(
             rgb, pcm, width.toUInt(), height.toUInt(), frameRate.toUInt(), sampleRate.toUInt(), avi,
         ).toInt()
     }

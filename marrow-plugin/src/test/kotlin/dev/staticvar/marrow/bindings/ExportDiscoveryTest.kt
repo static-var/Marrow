@@ -18,7 +18,7 @@ class ExportDiscoveryTest {
     @Test fun bindsEveryExportWithDefaultNames() {
         val expected = listOf(divide, grayscale.copy(parameters = listOf(ReadSlice("rgb", UINT8), WriteSlice("gray", UINT8))))
         assertEquals(
-            BindingSpec("marrow", "app", "Bindings", expected),
+            BindingSpec("marrow", "app", "Marrow", expected),
             BindingRequest("marrow", "app").resolve(resource("headers/marrow.h").readText()),
         )
     }
@@ -35,6 +35,30 @@ class ExportDiscoveryTest {
         val spec = demo.resolve(header(*names.keys.map { "extern void $it(int32_t snake_case, int32_t register_);" }.toTypedArray()))
         assertEquals(names, spec.functions.associate { it.symbol to it.kotlinName })
         for (function in spec.functions) assertEquals(listOf(Value("snake_case", INT32), Value("register_", INT32)), function.parameters)
+    }
+
+    @Test fun namesDeriveFromThePackageWithOrWithoutThePrefixInTheSymbol() {
+        val request = BindingRequest("image_processor", "app")
+        fun resolve(request: BindingRequest, vararg symbols: String) = request.resolve(
+            header(*symbols.map { "extern void $it(void);" }.toTypedArray()).replace("demo_rt_", "image_processor_rt_"),
+        )
+        for ((symbol, name) in listOf(
+            "image_processor_apply_blur" to "applyBlur",
+            "apply_blur" to "applyBlur",
+            "image_apply_blur" to "imageApplyBlur",
+        )) {
+            val expected = BindingSpec("image_processor", "app", "ImageProcessor", listOf(BoundFunction(symbol, name, emptyList())))
+            assertEquals(expected, resolve(request, symbol))
+        }
+
+        val both = arrayOf("image_processor_apply_blur", "apply_blur")
+        assertContains(
+            failure { resolve(request, *both) },
+            "'applyBlur' repeated in 'image_processor' for apply_blur, image_processor_apply_blur",
+        )
+        val renamed = resolve(request.copy(objectName = "Filters", settings = mapOf("apply_blur" to ExportSettings("blur"))), *both)
+        assertEquals("Filters", renamed.objectName)
+        assertEquals(mapOf("apply_blur" to "blur", both[0] to "applyBlur"), renamed.functions.associate { it.symbol to it.kotlinName })
     }
 
     @Test fun appliesSettings() {
