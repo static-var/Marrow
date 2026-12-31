@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GUIDES = ("README.md", "site/index.html", "samples/starter/build.gradle.kts")
+GUIDES = ("README.md", "site/index.html", "site/docs/index.html", "samples/starter/build.gradle.kts")
 VERSION = r"\d+\.\d+\.\d+-\d+\.\d+\.\d+"
 
 
