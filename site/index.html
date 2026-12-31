@@ -169,7 +169,7 @@ kotlin {
 │   └── filter.blood
 └── src/commonMain/kotlin/
     └── Filter.kt</code></pre></div>
-      <p><a href="/docs/#files">See what each file does</a></p>
+      <p><a href="/docs/#files">See what each file does</a><br><a href="/docs/#multiple-packages">Use multiple Blood packages</a></p>
     </li>
   </ol>
 </section>
@@ -282,7 +282,7 @@ kotlin {
   <div class="limits">
     <h2 id="next-title">Know these limits before you start</h2>
     <dl>
-      <div><dt>Functions return one scalar or nothing</dt><dd>Pass numbers, Booleans, number arrays, and UTF-8 text. To get an array back, pass one for Blood to fill. Marrow does not support structs, callbacks, or async functions. Each module can bind one Blood package, with many files and exports. An app can combine several modules.</dd></div>
+      <div><dt>Functions return one scalar or nothing</dt><dd>Pass numbers, Booleans, number arrays, and UTF-8 text. To get an array back, pass one for Blood to fill. Marrow does not support structs, callbacks, or async functions.</dd></div>
       <div><dt>Unsupported exports stop the build</dt><dd>The error shows the line to add, such as <code>exclude("words_each")</code>. The build also stops if you set an option for a function that does not exist.</dd></div>
       <div><dt>Traps become exceptions</dt><dd>A trap is a Blood runtime error, such as a division by zero. Marrow throws <code>ArithmeticException</code>. A trap can leak memory, and some traps end the whole process. Check input before the call.</dd></div>
       <div><dt>Arrays must stay separate</dt><dd>If you pass the same array as input and output, Marrow throws <code>IllegalArgumentException</code>. Do not use an array on another thread until the call returns.</dd></div>

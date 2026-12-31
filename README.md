@@ -87,7 +87,7 @@ Gradle downloads [`dev.staticvar.marrow`](https://plugins.gradle.org/plugin/dev.
 | `Starter.celsiusToFahrenheit` | The generated function. Marrow removes `starter_` from the start of the symbol and uses lower camel case. |
 | `celsiusToFahrenheit` in `Temperature.kt` | Your public function. `Starter` is `internal`, so other modules call this function instead. |
 
-One module binds one Blood package. The package can have many `.blood` files and many exports, and they all become functions of the same object. An app can combine several modules that each bind a package.
+A Blood package can have many `.blood` files and many exports, and they all become functions of the same object. One module can also bind [multiple Blood packages](https://marrow.staticvar.dev/docs/#multiple-packages), each with its own object.
 
 ### Export with or without the library name
 
@@ -100,7 +100,7 @@ The library name at the start of a symbol is optional. With `library = "image_pr
 
 Marrow removes the exact text `image_processor_` once from the start of the symbol. If the symbol does not start with that text, Marrow converts the full symbol.
 
-The `symbols` list must allow the symbol that you use. In the starter, `starter_*` alone does not allow `apply_blur`. If you export both symbols, list both and set `kotlinName` for one of them. If an app combines several Blood packages, start each symbol with its library name, because two packages cannot export the same symbol.
+The `symbols` list must allow the symbol that you use. In the starter, `starter_*` alone does not allow `apply_blur`. If you export both symbols, list both and set `kotlinName` for one of them. If an app combines several Blood packages, start each symbol with its package name, because two packages cannot export the same symbol.
 
 The docs explain [each file](https://marrow.staticvar.dev/docs/#files) and [the naming rules](https://marrow.staticvar.dev/docs/#naming) in more detail.
 
@@ -127,7 +127,7 @@ To run the starter with a plugin that you build from this checkout, publish the 
 
 ## Change the generated bindings
 
-Most modules need only `library` and `kotlinPackage`. Use the other settings to rename or exclude an export, pass text, or pass part of an array. This example uses the package from the [words sample](samples/words).
+A module with `package.blood` directly in `blood` usually needs only `library` and `kotlinPackage`. Use the other settings to rename or exclude an export, pass text, or pass part of an array. This example uses the package from the [words sample](samples/words).
 
 ```kotlin
 marrow {
@@ -156,10 +156,11 @@ val tidy: String = WordsBindings.tidy("  one   two ") // "one two"
 
 | Setting | Effect |
 |---|---|
-| `library` | Required. The name in `package.blood`. Start with a lowercase letter and use only lowercase letters, digits, and underscores. Use a different name for each Blood package in one app. |
-| `kotlinPackage` | Required. The Kotlin package of the generated object. |
+| `library` | The name in `package.blood`. Required if `package.blood` is directly in `blood` or in a custom `source` directory. Leave it out if [each package has its own folder in `blood`](https://marrow.staticvar.dev/docs/#multiple-packages), even if there is only one. Start with a lowercase letter and use only lowercase letters, digits, and underscores. Use a different name for each Blood package in one app. |
+| `kotlinPackage` | Required. The Kotlin package of the generated object. Multiple Blood packages share it. |
 | `objectName` | The name of the generated object. The default is the `library` name in PascalCase, so `image_processor` becomes `ImageProcessor`. |
-| `source` | The directory that contains `package.blood`. The default is `blood`. |
+| `source` | The directory that contains `package.blood`. The default is `blood`. Leave it out if each package has its own folder in `blood`. |
+| `bloodPackage("name") { }` | Contains `objectName`, `function`, and `exclude` for a package that [has its own folder in `blood`](https://marrow.staticvar.dev/docs/#multiple-packages). |
 | `exclude("symbol")` | Leaves out an export. You can pass more than one symbol. |
 | `kotlinName` | Replaces the default function name, which is the symbol in lower camel case without the library name in front. |
 | `offset("parameter")` | Lets Kotlin pass part of an array that Blood only reads. An `Int` parameter, such as `textOffset`, follows the array. Blood receives the elements from that index to the end of the array. |
@@ -366,6 +367,7 @@ This works for project dependencies in the same Gradle build. A published AAR do
 
 ## More examples
 
+- [Audio](samples/audio) uses three Blood packages in one module. It decodes PCM data and changes its volume. It does not record or play sound.
 - [Words](samples/words) passes Kotlin strings to Blood and builds for every target in the table.
 - [Grayscale filter](native/filter.blood) reads and writes byte arrays. Its [Kotlin API](src/commonMain/kotlin/Marrow.kt) checks the array sizes before each call. That API is an object named `Marrow`, so [the build](build.gradle.kts) sets `objectName = "Bindings"` to give the generated object a different name.
 
