@@ -19,9 +19,12 @@ private fun bloodDownmix(stereo: ShortArray, mono: ShortArray) {
     Bindings.downmix(stereo, mono)
 }
 
+/** The idiomatic Kotlin count. It is not tuned for speed. */
 private fun kotlinLineBreaks(text: ByteArray): Int = text.count { it == LINE_BREAK }
 
 private fun bloodLineBreaks(text: ByteArray): Int = Bindings.lineBreaks(text).toInt()
+
+private fun bloodLineBreaksLoop(text: ByteArray): Int = Bindings.lineBreaksLoop(text).toInt()
 
 /** The time per call and a checksum of all results. */
 private class Batch(val ns: Double, val checksum: Long)
@@ -86,28 +89,64 @@ private fun text(size: Int): ByteArray {
     }
 }
 
-/** Each call sees one changed input byte, so its result cannot come from an earlier call. */
-private fun lineBreaks(size: Int): Workload {
+/**
+ * [text] never starts with a line break, so toggling the first byte changes the count on every call.
+ * Inlining keeps the call to [blood] direct.
+ */
+private inline fun lineBreaks(size: Int, crossinline blood: (ByteArray) -> Int): Workload {
     val source = text(size)
     val text = source.copyOf()
-    val mask = largestIndexMask(size)
     return Workload(
         kotlin = { calls ->
             source.copyInto(text)
             batch(calls) {
-                text[it and mask] = if (it % 2 == 0) LINE_BREAK else SPACE
+                text[0] = if (it % 2 == 0) LINE_BREAK else SPACE
                 kotlinLineBreaks(text)
             }
         },
         blood = { calls ->
             source.copyInto(text)
             batch(calls) {
-                text[it and mask] = if (it % 2 == 0) LINE_BREAK else SPACE
-                bloodLineBreaks(text)
+                text[0] = if (it % 2 == 0) LINE_BREAK else SPACE
+                blood(text)
             }
         },
-        verify = { check(kotlinLineBreaks(text) == bloodLineBreaks(text)) { "The counts differ" } },
+        verify = { check(kotlinLineBreaks(text) == blood(text)) { "The counts differ" } },
     )
+}
+
+/** Compares every counter with a count that is known from how the input was made. */
+private fun checkLineBreaks() {
+    val counters = mapOf(
+        "Kotlin count" to ::kotlinLineBreaks,
+        "Blood line_breaks" to ::bloodLineBreaks,
+        "Blood line_breaks_loop" to ::bloodLineBreaksLoop,
+    )
+    fun checkAll(content: String, text: ByteArray, expected: Int) {
+        for ((name, count) in counters) {
+            val actual = count(text)
+            check(actual == expected) { "$name returned $actual for ${text.size} bytes with $content, expected $expected" }
+        }
+    }
+
+    // All short tails, and both sides of the 512-byte and 32,640-byte limits in std.bytes.count_byte.
+    val sizes = (0..1_100) + (32_639..32_641) + (65_279..65_281) + (65_535..65_537)
+    // Bytes that a wrong comparison could take for a line break.
+    val otherBytes = byteArrayOf(0x00, 0x09, 0x0B, 0x0D, 0x8A.toByte(), 0xFF.toByte())
+    val random = Random(1)
+    for (size in sizes) {
+        val none = ByteArray(size) { otherBytes[it % otherBytes.size] }
+        checkAll("no line breaks", none, 0)
+        checkAll("only line breaks", ByteArray(size) { LINE_BREAK }, size)
+        if (size > 0) checkAll("a line break at the end", none.copyOf().also { it[size - 1] = LINE_BREAK }, 1)
+
+        var expected = 0
+        val mixed = ByteArray(size) {
+            if (random.nextInt(4) == 0) LINE_BREAK.also { expected++ } else otherBytes.random(random)
+        }
+        checkAll("mixed bytes", mixed, expected)
+    }
+    println("All line break counters are correct for ${sizes.size} sizes")
 }
 
 private val warmUpTime = 600.milliseconds
@@ -115,13 +154,15 @@ private const val WARM_UP_CALLS = 200
 private const val ROUNDS = 15
 private const val ELEMENTS_PER_BATCH = 30_000_000
 
-/** Arguments: workload, size, and which side goes first. */
+/** Arguments: workload, size, and which side goes first. Or only `check`, to test the line break counters. */
 fun main(args: Array<String>) {
+    if (args.singleOrNull() == "check") return checkLineBreaks()
     val (name, sizeText, first) = args
     val size = sizeText.toInt()
     val workload = when (name) {
         "downmix" -> downmix(size)
-        "line_breaks" -> lineBreaks(size)
+        "line_breaks" -> lineBreaks(size) { bloodLineBreaks(it) }
+        "line_breaks_loop" -> lineBreaks(size) { bloodLineBreaksLoop(it) }
         else -> error("Unknown workload $name")
     }
     val calls = (ELEMENTS_PER_BATCH / size).coerceIn(10, 100_000)

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Builds and runs the launch benchmarks. Usage: JAVA_HOME=<ARM64 JDK 21> benchmarks/launch/run [--runs N]
 
-Every workload, size and runtime gets a fresh process in every run. Results go to
-build/launch/results/<date>-<time>/ in the repository root.
+"line_breaks" uses std.bytes.count_byte and "line_breaks_loop" uses a plain Blood loop. Both have the same
+Kotlin baseline, the idiomatic count { it == '\\n' }. That baseline is not tuned for speed.
+
+The line break counters are checked first, in separate processes. Every workload, size and runtime gets a
+fresh process in every run. Results go to build/launch/results/<date>-<time>/ in the repository root.
 """
 import argparse
 import csv
@@ -27,7 +30,8 @@ COMMANDS = {
     "native": [str(NATIVE)],
 }
 CASES = [("downmix", 480), ("downmix", 48_000), ("downmix", 2_880_000),
-         ("line_breaks", 64), ("line_breaks", 65_536), ("line_breaks", 1_048_576)]
+         ("line_breaks", 64), ("line_breaks", 65_536), ("line_breaks", 1_048_576),
+         ("line_breaks_loop", 64), ("line_breaks_loop", 65_536), ("line_breaks_loop", 1_048_576)]
 HEADER = "workload,size,round,first,calls,kotlin_ns,blood_ns"
 ROUNDS = 15
 
@@ -97,6 +101,8 @@ def main():
     if not os.environ.get("JAVA_HOME"):
         parser.error("JAVA_HOME is not set. Set it to an ARM64 JDK 21")
     subprocess.run(BUILD, cwd=ROOT, check=True)
+    for command in COMMANDS.values():
+        subprocess.run([*command, "check"], cwd=ROOT, check=True)
     results = ROOT / "build/launch/results" / time.strftime("%Y%m%d-%H%M%S")
     results.mkdir(parents=True)
     (results / "environment.txt").write_text(environment())
@@ -115,8 +121,9 @@ def main():
     summary = summarize(rows)
     write(results / "summary.csv", summary)
     for r in summary:
-        print(f"{r['runtime']:6} {r['workload']:11} {r['size']:>8}  "
-              f"Kotlin {r['kotlin_median_ns']} ({r['kotlin_min_ns']}-{r['kotlin_max_ns']}) ns  "
+        baseline = "Kotlin" if r["workload"] == "downmix" else "Kotlin count"
+        print(f"{r['runtime']:6} {r['workload']:16} {r['size']:>8}  "
+              f"{baseline} {r['kotlin_median_ns']} ({r['kotlin_min_ns']}-{r['kotlin_max_ns']}) ns  "
               f"Blood {r['blood_median_ns']} ({r['blood_min_ns']}-{r['blood_max_ns']}) ns  "
               f"{r['kotlin_over_blood']}x ({r['ratio_min']}-{r['ratio_max']})  {r['faster']}")
     print(f"Results: {results}")

@@ -13,6 +13,12 @@ pub fn downmix(stereo: [i16], mut mono: [i16]) {
 
 @export("launch_line_breaks")
 pub fn line_breaks(text: [u8]) -> u64 {
+    std.bytes.count_byte(text, '\n')
+}
+
+/// A plain loop with a u64 counter. It is a reference for `line_breaks`.
+@export("launch_line_breaks_loop")
+pub fn line_breaks_loop(text: [u8]) -> u64 {
     let count = 0u64
     for i in 0..text.len() {
         if text[i] == '\n' { count += 1 }
