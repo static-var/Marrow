@@ -16,7 +16,7 @@ priv const LINES: Ratio = Ratio { hundredths: 611u32 }
 /// 60 s of 48 kHz PCM16, stereo to mono. The Kotlin/Native loop is unrolled 32-way.
 priv const MONO: Ratio = Ratio { hundredths: 111u32 }
 
-priv const METHOD: str = "Apple M4 Pro · Blood 0.0.28 · Ratio of medians, 11 paired runs"
+priv const METHOD: str = "Blood 0.0.28 · Ratio of medians, 11 paired runs"
 
 // ── Palette ───────────────────────────────────────────────────────────────────────────────────
 
@@ -814,7 +814,7 @@ priv fn hundredths(n: u32) -> str {
 /// How the ratios were measured. The line is near the foot of the frame, so its rise is short.
 priv fn Film.method(f: Film, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>, say: f32, gone: f32, ink: ui.Color) {
     stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 10.0 * (1.0 - say), opacity: bloodshot.smoother(say * 1.5) * (1.0 - gone) })
-    f.sans.set(mut v, mut stage, "method", METHOD, MARGIN, NOTE_Y, 24.0, 0.0, ink)
+    f.sans.set(mut v, mut stage, "method", METHOD, MARGIN, NOTE_Y, 20.0, 0.0, ink)
     stage.layer_end(v)
 }
 
