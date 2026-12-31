@@ -5,7 +5,7 @@ Marrow is a Gradle plugin that lets you call [Blood](https://github.com/anomalyc
 It works with Android, iOS, macOS, Linux, and the JVM on macOS. Builds need an Apple silicon Mac.
 
 > [!WARNING]
-> Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
+> Marrow `0.0.27-0.2.1` is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
 
 ## Add Marrow to your project
 
@@ -34,7 +34,7 @@ You need macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your
    ```kotlin
    plugins {
        kotlin("multiplatform") version "2.5.0"
-       id("dev.staticvar.marrow") version "0.0.27-0.2.0"
+       id("dev.staticvar.marrow") version "0.0.27-0.2.1"
    }
 
    marrow {
@@ -64,12 +64,11 @@ Gradle downloads [`dev.staticvar.marrow`](https://plugins.gradle.org/plugin/dev.
 
 ## Run the starter
 
-The [starter](samples/starter) is the same code with one shared test. It uses a plugin that you build from this checkout. You do not need the Android SDK.
+The [starter](samples/starter) is the same code with one shared test. Gradle downloads the plugin from the Gradle Plugin Portal. You do not need the Android SDK.
 
 ```sh
 git clone https://github.com/static-var/Marrow.git
 cd Marrow
-./gradlew -p marrow-plugin publishAllPublicationsToBuildRepository
 ./gradlew -p samples/starter jvmTest macosArm64Test --continue
 ```
 
@@ -77,9 +76,16 @@ The last command runs the [test](samples/starter/src/commonTest/kotlin/Temperatu
 
 To see that the tests call Blood, change `32.0` to `30.0` in [`temperature.blood`](samples/starter/blood/temperature.blood) and run the last command again. Both `jvmTest` and `macosArm64Test` fail. Undo the change and both pass again.
 
+To run the starter with a plugin that you build from this checkout, publish the plugin to a local directory. Then pass the absolute path of that directory as `marrow.repository`.
+
+```sh
+./gradlew -p marrow-plugin publishAllPublicationsToBuildRepository
+./gradlew -p samples/starter jvmTest macosArm64Test --continue "-Pmarrow.repository=$PWD/marrow-plugin/build/repository"
+```
+
 ## Change the generated bindings
 
-Marrow binds every function that your package exports. The Kotlin name is the exported symbol without the library name and underscore at the start, in lower camel case. For example, `starter_celsius_to_fahrenheit` becomes `celsiusToFahrenheit`. Parameters keep the names from the C header.
+Marrow binds every function that your package exports. The Kotlin name is the exported symbol without the library name and underscore at the start, in lower camel case. For example, `starter_celsius_to_fahrenheit` becomes `celsiusToFahrenheit`. Parameters keep the names from the C header. Blood adds an underscore to a C keyword there, so `register` becomes `register_`.
 
 Most modules need only `library` and `kotlinPackage`. This example uses every binding option with the package from the [words sample](samples/words).
 
@@ -110,7 +116,7 @@ val tidy: String = WordsBindings.tidy("  one   two ") // "one two"
 
 | Setting | Effect |
 |---|---|
-| `library` | Required. The name in `package.blood`. |
+| `library` | Required. The name in `package.blood`. Start with a lowercase letter and use only lowercase letters, digits, and underscores. Use a different name for each Blood package in one app. |
 | `kotlinPackage` | Required. The Kotlin package of the generated object. |
 | `objectName` | The name of the generated object. The default is `Bindings`. |
 | `source` | The directory that contains `package.blood`. The default is `blood`. |
@@ -127,15 +133,64 @@ The text overloads are extension functions. If you call one from another Kotlin 
 - **Marrow cannot bind an export.** The error shows the declaration and the `exclude` line to add.
 - **A `function` entry does not match.** The package does not export the symbol, or an option does not fit the function. Update the entry when you rename or remove an export.
 - **Two exports get the same Kotlin name.** Set `kotlinName` for one of them.
+- **The Kotlin name is a Kotlin keyword.** Set `kotlinName`. For example, `starter_when` cannot become `when`.
 - **An export differs between targets.** All targets share one Kotlin object. Export the same function for every target or exclude its symbol.
 
 You can exclude a symbol that only some targets export. For this reason, Marrow does not report an excluded symbol that it cannot find. Check the spelling.
 
+## Set up an Android app
+
+1. Install the NDK that Marrow uses.
+
+   ```sh
+   sdkmanager "ndk;30.0.16248370"
+   ```
+
+   To use another NDK, install it and set its version in the module that applies Marrow.
+
+   ```kotlin
+   marrow {
+       ndkVersion = "30.0.16248370"
+   }
+   ```
+
+   To set the version for all modules, add `marrow.ndkVersion=30.0.16248370` to the `gradle.properties` file of the root project. The value in the `marrow` block has priority. Marrow does not read `ndkVersion` from an `android` block.
+
+2. In the app module, keep only the ARM64 native code.
+
+   ```kotlin
+   android {
+       defaultConfig {
+           ndk { abiFilters += "arm64-v8a" }
+       }
+   }
+   ```
+
+   Marrow builds only `arm64-v8a` code. If another dependency adds code for a different ABI, the app can install on a device that cannot load your Blood library. The filter prevents this.
+
+## Link another C library
+
+Your Blood code can call a C library that the system does not link by default, such as zlib. The setup depends on the target.
+
+- **iOS, macOS, and Linux.** Blood builds a static library, which cannot store linker options. Do not name the C library in `package.blood` for these targets, or Blood stops the build. Add `linkerOpts` in each module that links an executable, a test, or a framework.
+
+  ```kotlin
+  kotlin {
+      iosArm64 {
+          binaries.all { linkerOpts("-lz") }
+      }
+  }
+  ```
+
+- **JVM and Android.** Blood links a shared library, so name the C library in the `ffi` value of `package.blood`. Use `macos: Link { libs: ["z"] }` for the JVM. Use `common: Link { libs: ["z"] }` for Android.
+
+The `macos` value also applies to `macosArm64()`, and the `common` value applies to every target. For this reason, one Blood package cannot link an extra C library for both `jvm()` and `macosArm64()`. It also cannot link one for both Android and a Kotlin/Native target.
+
 ## Upgrade from manual bindings
 
-Marrow 0.1.0 needed a `BindingSpec` with one `BoundFunction` for each function. Marrow 0.2.0 reads the functions from the C header that Blood writes.
+Marrow 0.1.0 needed a `BindingSpec` with one `BoundFunction` for each function. Since version 0.2.0, Marrow reads the functions from the C header that Blood writes. If you already use 0.2.0, change only the version.
 
-1. Set the version of `dev.staticvar.marrow` to `0.0.27-0.2.0`. If you use `dev.staticvar.marrow.host-test`, set the same version there.
+1. Set the version of `dev.staticvar.marrow` to `0.0.27-0.2.1`. If you use `dev.staticvar.marrow.host-test`, set the same version there.
 2. Set `library` and `kotlinPackage` in the `marrow` block to the values from your `BindingSpec`.
 3. If your object name is not `Bindings`, set `objectName`. If your package is not in `blood`, keep your `source` line.
 4. For each function that uses an option in this table, add a `function("symbol") { }` block.
@@ -158,25 +213,25 @@ The benchmark converts an RGB image to grayscale. It compares a [Kotlin loop](be
 
 | Runtime | Kotlin, median (range) | Blood through Marrow, median (range) | Kotlin time ÷ Blood time |
 |---|---:|---:|---:|
-| JVM | 0.856 ms (0.851 to 0.867) | 0.233 ms (0.229 to 0.242) | 3.67× |
-| Kotlin/Native | 1.378 ms (1.338 to 1.406) | 0.099 ms (0.097 to 0.101) | 13.89× |
+| JVM | 0.865 ms (0.847 to 0.883) | 0.240 ms (0.235 to 0.255) | 3.60× |
+| Kotlin/Native | 1.390 ms (1.349 to 1.417) | 0.100 ms (0.098 to 0.102) | 13.94× |
 
 Each call into Blood has a fixed cost, so Kotlin is faster for very small images. Blood is faster from 1,365 pixels up in the sizes measured. These are medians in nanoseconds. A ratio below 1 means that Kotlin is faster.
 
 | Pixels | JVM Kotlin | JVM Blood | JVM ratio | Native Kotlin | Native Blood | Native ratio |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1.06 | 198.7 | 0.005× | 2.94 | 20.1 | 0.15× |
-| 21 | 9.62 | 207.3 | 0.05× | 15.8 | 19.8 | 0.80× |
-| 1,365 | 549 | 346 | 1.59× | 935 | 82.8 | 11.29× |
-| 21,845 | 8,775 | 3,991 | 2.20× | 14,996 | 1,065 | 14.07× |
-| 349,525 | 142,853 | 38,920 | 3.67× | 230,252 | 16,687 | 13.80× |
+| 1 | 1.06 | 204.5 | 0.005× | 2.97 | 20.3 | 0.15× |
+| 21 | 9.65 | 210.8 | 0.05× | 15.9 | 19.8 | 0.80× |
+| 1,365 | 555 | 352 | 1.58× | 936 | 83.3 | 11.23× |
+| 21,845 | 8,857 | 4,045 | 2.19× | 14,933 | 1,064 | 14.03× |
+| 349,525 | 144,575 | 39,289 | 3.68× | 231,880 | 16,690 | 13.89× |
 
 ### How the times were measured
 
 - **Machine.** Apple M4 Pro, macOS 27.0.1 ARM64, Corretto 21.0.11, Kotlin 2.5.0, and release builds with Blood 0.0.27.
-- **Marrow version.** The times were measured with Marrow 0.1.0. Marrow 0.2.0 generates the same bindings for this benchmark.
-- **Runs.** There were 11 fresh runs. On the JVM, each image size had its own process in each run. A run did 10 warm-up rounds and then 12 measured rounds. Kotlin and Blood took turns to go first.
-- **Numbers.** Each run reports the median of its measured rounds. The tables show the median and range of the 11 runs. Each ratio divides the two medians before rounding.
+- **Marrow version.** The times were measured with a build of Marrow 0.2.1 from this repository.
+- **Runs.** There were 11 fresh runs. On the JVM, each image size had its own process in each run. A run did 10 warm-up rounds and then 12 measured rounds. Kotlin and Blood took turns to go first. An earlier build ran in turn with these runs as a check for slowdowns. Its times are not in the tables or the raw data.
+- **Numbers.** Each run reports the median of its measured rounds. The tables show the median and range of the 11 runs. Each ratio divides the two medians before rounding. The [raw data (CSV)](site/benchmark-runs.csv) has the times from each run in nanoseconds.
 - **Timed work.** The Blood time includes the whole Marrow call, with its array checks and the JNI or cinterop bridge. Both sides reuse arrays that were allocated before the timer started.
 - **Checks.** The benchmark compares every output byte of the two versions before and after the timed rounds. The script rejects the results if the medians or upper quartiles vary too much.
 
@@ -194,22 +249,23 @@ The script prints the median, range, and ratio for each size. It saves one CSV f
 
 ## Compatibility
 
-Version `0.0.27-0.2.0` is Marrow 0.2.0 for Blood 0.0.27. Each plugin version uses only one Blood release, because the generated code depends on its header and runtime. To change the Blood version, change the plugin version.
+Version `0.0.27-0.2.1` is the developer preview of Marrow 0.2.1 for Blood 0.0.27. Each plugin version uses only one Blood release, because the generated code depends on its header and runtime. To change the Blood version, change the plugin version.
 
 Marrow downloads the official Blood archive, checks its SHA-256 digest, and keeps it in your Gradle user home. It does not change a Blood version that you installed yourself. If your package, its workspace, or the `BLOOD_TOOLCHAIN` variable asks for a different release, the build stops.
 
-Marrow is tested with Gradle 9.9.3, Kotlin 2.5.0, and Android Gradle Plugin 9.5.3. It supports these targets.
+Marrow is tested with Gradle 9.9.3, Kotlin 2.5.0, and Android Gradle Plugin 9.5.3. Every build needs an Apple silicon Mac and an ARM64 JDK, also for Android and Linux targets. Marrow supports these targets.
 
 | Kotlin target | Runs on | Also needed to build |
 |---|---|---|
 | `jvm()` | macOS 15 or later, Apple silicon only | Nothing else |
 | `android { }` | Android API 28 or later, `arm64-v8a` only | Android SDK and NDK 30.0.16248370 |
-| `iosArm64()`, `iosSimulatorArm64()` | iOS 17.4 or later | Nothing else |
+| `iosArm64()` | iOS 17.4 or later | Nothing else |
+| `iosSimulatorArm64()` | iOS 17.4 or later, in a simulator on Apple silicon | Nothing else |
 | `macosArm64()` | macOS 15 or later, Apple silicon only | Nothing else |
 | `linuxX64()`, `linuxArm64()` | Linux, tested with glibc 2.36 | Nothing else |
 
 - The JVM library does not load on Linux, Windows, or Intel Macs. The Linux targets are for Kotlin/Native programs.
-- The Android target needs the `com.android.kotlin.multiplatform.library` plugin. The native code does not run on x86 emulators or 32-bit devices. Set `marrow.ndkVersion` to use another NDK.
+- The Android target needs the `com.android.kotlin.multiplatform.library` plugin. The native code does not run on x86 emulators or 32-bit devices. See [how to set up an Android app](#set-up-an-android-app).
 - JavaScript, WebAssembly, Windows, and Intel Apple targets stop the build with an error.
 
 ## Supported types
@@ -228,17 +284,19 @@ Functions return one scalar or nothing. To get an array back, pass one for Blood
 
 - **Traps become exceptions.** A trap is a Blood runtime error, such as a division by zero. Marrow throws `ArithmeticException` with a message like `Blood runtime trap: code 2 (division_by_zero) in marrow_divide`. Ignore the contents of output arrays after an exception.
 - **Traps can leak memory.** A trap skips Blood cleanup and leaks the heap memory that the call still held. Some traps end the whole process. Check input before the call.
-- **Arrays must stay separate.** Do not pass the same array as input and output. Do not use an array on another thread until the call returns.
+- **Arrays must stay separate.** If you pass the same array as input and output, Marrow throws `IllegalArgumentException`. Do not use an array on another thread until the call returns.
+- **Offsets must be in the array.** An offset can be from 0 to the array size. Any other offset throws `IllegalArgumentException`.
 - **Blood borrows arrays for one call.** The C header looks the same for a slice and for a raw pointer with a length. If an export has a number pointer `data_ptr` and then a `size_t` named `data_len`, Marrow binds them as one array. Blood must not keep the pointer after the call. The pointer can be null if the array is empty. Exclude an export that does not follow these rules.
+- **Text must be valid Unicode.** The text overloads throw `CharacterCodingException` for a `String` with an unpaired surrogate. `textTransform()` also throws it if Blood returns invalid UTF-8.
 - **Text results have a size limit.** `textTransform()` works only if the output is no longer than the input in UTF-8 bytes. A longer result throws `IllegalStateException`.
-- **Each iOS framework needs the minimum version.** Marrow sets iOS 17.4 only in the module that applies it. If another module links the framework, [set the minimum there](marrow-plugin/src/test/resources/umbrella/build.gradle.kts) too.
+- **Each Apple binary needs the minimum version.** Marrow sets iOS 17.4 and macOS 15.0 only in the module that applies it. If another module links the framework or executable, set the minimum there too. Use `minVersion.ios=17.4` [for iOS](marrow-plugin/src/test/resources/umbrella/build.gradle.kts) and `minVersion.macos=15.0` for macOS. Set the deployment target of your Xcode app to the same version or later.
 
 ## Test Android code on your Mac
 
 Android host tests run on the Mac, so they need the macOS version of your Blood library. A module that applies `dev.staticvar.marrow` already has it. If an Android module depends on that module but has no Blood package of its own, add [`dev.staticvar.marrow.host-test`](https://plugins.gradle.org/plugin/dev.staticvar.marrow.host-test) to its `plugins` block.
 
 ```kotlin
-id("dev.staticvar.marrow.host-test") version "0.0.27-0.2.0"
+id("dev.staticvar.marrow.host-test") version "0.0.27-0.2.1"
 ```
 
 Use the same version for both Marrow plugins.
