@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Builds and runs the launch benchmarks. Usage: JAVA_HOME=<ARM64 JDK 21> benchmarks/launch/run [--runs N]
+
+Every workload, size and runtime gets a fresh process in every run. Results go to
+build/launch/results/<date>-<time>/ in the repository root.
+"""
+import argparse
+import csv
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from statistics import median
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+JAVA = Path(os.environ.get("JAVA_HOME", "")) / "bin/java"
+NATIVE = HERE / "build/bin/macosArm64/releaseExecutable/launch.kexe"
+RUNTIME = HERE / "build/runtime"
+WRAPPER = ["build-brief"] if shutil.which("build-brief") else []
+BUILD = [*WRAPPER, "./gradlew", "-p", "benchmarks/launch", "prepareJvm", "linkReleaseExecutableMacosArm64"]
+COMMANDS = {
+    "jvm": [str(JAVA), "-cp", f"{RUNTIME}:{RUNTIME}/*", "dev.staticvar.marrow.launch.BenchmarkKt"],
+    "native": [str(NATIVE)],
+}
+CASES = [("downmix", 480), ("downmix", 48_000), ("downmix", 2_880_000),
+         ("line_breaks", 64), ("line_breaks", 65_536), ("line_breaks", 1_048_576)]
+HEADER = "workload,size,round,first,calls,kotlin_ns,blood_ns"
+ROUNDS = 15
+
+
+def output(*command):
+    return subprocess.run(command, cwd=ROOT, check=True, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()
+
+
+def environment():
+    files = [NATIVE, *sorted(f for f in RUNTIME.rglob("*") if f.is_file())]
+    return "\n".join([
+        f"started: {time.strftime('%Y-%m-%d %H:%M:%S %z')}",
+        f"cpu: {output('sysctl', '-n', 'machdep.cpu.brand_string')}, {os.cpu_count()} cores",
+        f"macOS: {output('sw_vers', '-productVersion')} ({output('sw_vers', '-buildVersion')})",
+        f"power: {output('pmset', '-g', 'batt').splitlines()[0]}",
+        f"commit: {output('git', 'rev-parse', 'HEAD')}",
+        f"build: {' '.join(BUILD)}",
+        *(f"{runtime}: {' '.join(command)} <workload> <size> <first side>" for runtime, command in COMMANDS.items()),
+        output(str(JAVA), "-version"),
+        *(f"sha256 {hashlib.sha256(f.read_bytes()).hexdigest()} {f.relative_to(HERE)}" for f in files),
+    ]) + "\n"
+
+
+def measure(runtime, workload, size, first):
+    text = output(*COMMANDS[runtime], workload, str(size), first)
+    lines = text.splitlines()
+    if lines[0] != HEADER or len(lines) != ROUNDS + 1:
+        sys.exit(f"Unexpected output from {runtime} {workload} {size}:\n{text}")
+    return text, list(csv.DictReader(lines))
+
+
+def summarize(rows):
+    """One line per case. The median and range are over the median of each run."""
+    summary = []
+    for runtime in COMMANDS:
+        for workload, size in CASES:
+            runs = {}
+            for r in rows:
+                if (r["runtime"], r["workload"], int(r["size"])) == (runtime, workload, size):
+                    runs.setdefault(r["run"], []).append(r)
+            kotlin, blood = ([median(float(r[side]) for r in rounds) for rounds in runs.values()]
+                             for side in ("kotlin_ns", "blood_ns"))
+            ratios = [k / b for k, b in zip(kotlin, blood)]
+            verdict = ("blood" if min(ratios) > 1 else "kotlin" if max(ratios) < 1 else "no clear difference")
+            summary.append({
+                "runtime": runtime, "workload": workload, "size": size, "runs": len(runs),
+                **{f"{side}_{name}_ns": f"{f(times):.1f}" for side, times in (("kotlin", kotlin), ("blood", blood))
+                   for name, f in (("median", median), ("min", min), ("max", max))},
+                "kotlin_over_blood": f"{median(kotlin) / median(blood):.3f}",
+                "ratio_min": f"{min(ratios):.3f}", "ratio_max": f"{max(ratios):.3f}", "faster": verdict,
+            })
+    return summary
+
+
+def write(path, rows):
+    with path.open("w", newline="") as file:
+        writer = csv.DictWriter(file, rows[0], lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--runs", type=int, default=11)
+    count = parser.parse_args().runs
+    if not os.environ.get("JAVA_HOME"):
+        parser.error("JAVA_HOME is not set. Set it to an ARM64 JDK 21")
+    subprocess.run(BUILD, cwd=ROOT, check=True)
+    results = ROOT / "build/launch/results" / time.strftime("%Y%m%d-%H%M%S")
+    results.mkdir(parents=True)
+    (results / "environment.txt").write_text(environment())
+    rows = []
+    with (results / "run.log").open("w") as log:
+        for run in range(1, count + 1):
+            first = "kotlin" if run % 2 else "blood"
+            cases = [(runtime, *case) for case in CASES for runtime in COMMANDS]
+            for runtime, workload, size in cases if run % 2 else reversed(cases):
+                log.write(f"# run {run} {runtime} {workload} {size} first={first} load={os.getloadavg()[0]:.2f}\n")
+                text, measured = measure(runtime, workload, size, first)
+                log.write(text + "\n")
+                log.flush()
+                rows += [{"runtime": runtime, "run": run, **r} for r in measured]
+    write(results / "samples.csv", rows)
+    summary = summarize(rows)
+    write(results / "summary.csv", summary)
+    for r in summary:
+        print(f"{r['runtime']:6} {r['workload']:11} {r['size']:>8}  "
+              f"Kotlin {r['kotlin_median_ns']} ({r['kotlin_min_ns']}-{r['kotlin_max_ns']}) ns  "
+              f"Blood {r['blood_median_ns']} ({r['blood_min_ns']}-{r['blood_max_ns']}) ns  "
+              f"{r['kotlin_over_blood']}x ({r['ratio_min']}-{r['ratio_max']})  {r['faster']}")
+    print(f"Results: {results}")
+
+
+if __name__ == "__main__":
+    main()

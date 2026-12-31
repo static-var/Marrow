@@ -1,0 +1,4 @@
+Package {
+    name: "launch"
+    ffi: Ffi { symbols: ["launch_*"] }
+}

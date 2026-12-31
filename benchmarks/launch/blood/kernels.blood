@@ -1,0 +1,21 @@
+namespace launch
+
+/// Averages interleaved left and right samples. Division rounds toward zero, as in Kotlin.
+@export("launch_downmix")
+pub fn downmix(stereo: [i16], mut mono: [i16]) {
+    let samples = stereo[0..mono.len() * 2]
+    for i in 0..mono.len() {
+        let left = samples[i * 2].to_i32()
+        let right = samples[i * 2 + 1].to_i32()
+        mono[i] = ((left + right) / 2).to_i16()
+    }
+}
+
+@export("launch_line_breaks")
+pub fn line_breaks(text: [u8]) -> u64 {
+    let count = 0u64
+    for i in 0..text.len() {
+        if text[i] == '\n' { count += 1 }
+    }
+    count
+}
