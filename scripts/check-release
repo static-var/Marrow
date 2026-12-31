@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Checks that the guides and the starter use the plugin version that this commit builds.
+
+  scripts/check-release                 check the current version
+  scripts/check-release 0.0.27-0.2.1    also require that this is the current version
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GUIDES = ("README.md", "site/index.html", "samples/starter/build.gradle.kts")
+VERSION = r"\d+\.\d+\.\d+-\d+\.\d+\.\d+"
+
+
+def value(path, pattern):
+    match = re.search(pattern, (ROOT / path).read_text(), re.M)
+    if not match:
+        sys.exit(f"{path} does not match {pattern}")
+    return match[1]
+
+
+def visible(path):
+    text = (ROOT / path).read_text()
+    # The site puts a label between the two parts of the version.
+    return re.sub(r"<small>.*?</small>|<[^>]+>", "", text) if path.endswith(".html") else text
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("version", nargs="?")
+    expected = parser.parse_args().version
+    blood = value("marrow-plugin/gradle.properties", r"^marrow\.bloodVersion=(\S+)$")
+    marrow = value("marrow-plugin/build.gradle.kts", r'^val marrowVersion = "(.+)"$')
+    current = f"{blood}-{marrow}"
+
+    errors = []
+    if expected is not None and expected != current:
+        errors.append(f"This commit builds version {current}, not '{expected}'")
+    for path in GUIDES:
+        text = visible(path)
+        if f'id("dev.staticvar.marrow") version "{current}"' not in text:
+            errors.append(f"{path} does not install {current}")
+        stale = sorted(set(re.findall(VERSION, text)) - {current})
+        if stale:
+            errors.append(f"{path} still has {', '.join(stale)}")
+
+    headings = re.findall(r"^#+ (.+)$", (ROOT / "README.md").read_text(), re.M)
+    anchors = {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings}
+    notes = (ROOT / ".github/workflows/publish-gradle-plugin.yml").read_text()
+    for anchor in sorted(set(re.findall(r"README\.md#([\w-]+)", notes)) - anchors):
+        errors.append(f"The release notes link to #{anchor}, which README.md does not have")
+
+    print("\n".join(errors) or f"{current} is in {', '.join(GUIDES)}", file=sys.stderr if errors else sys.stdout)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

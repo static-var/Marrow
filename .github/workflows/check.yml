@@ -1,0 +1,70 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions: {}
+
+# A new push to a pull request replaces its earlier run. Every other run finishes.
+concurrency:
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  macos:
+    name: Test on macOS
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the version in the guides and the benchmark script
+        run: |
+          scripts/check-release
+          scripts/check-benchmark-test
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Test the local publication
+        run: |
+          ./gradlew -p marrow-plugin validatePlugins test \
+            --tests '*.PublicationTest' \
+            --tests '*.BloodInstallerTest' \
+            --tests '*.bindings.*'
+
+      # These tests need the Kotlin/Native that the previous step installs. Some other tests in their class need an NDK that the runner does not have.
+      - name: Test the published plugin in another project
+        run: |
+          ./gradlew -p marrow-plugin test \
+            --tests '*.MarrowPluginTest.testsAndRunsFromTheJarAndThenHasNothingToDo' \
+            --tests '*.MarrowPluginTest.followsTheExportsWithoutAChangeToTheBuildScript' \
+            --tests '*.MarrowPluginTest.needsADecisionForAnExportThatItCannotBind' \
+            --tests '*.MarrowPluginTest.helpersInThePackageOfTheBindingsDoNotReplaceKotlinFunctions'
+
+      - name: Test the starter with the local publication
+        run: |
+          ./gradlew -p samples/starter jvmTest macosArm64Test --continue \
+            "-Pmarrow.repository=$PWD/marrow-plugin/build/repository"
+
+      - name: Test the grayscale filter and the words sample
+        run: |
+          ./gradlew :jvmTest :macosArm64Test :samples:words:jvmTest :samples:words:macosArm64Test --continue

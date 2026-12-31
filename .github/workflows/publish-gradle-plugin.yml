@@ -24,11 +24,11 @@ defaults:
     shell: bash
 
 jobs:
-  check:
-    name: Check the release
+  preflight:
+    name: Check the version and the guides
     if: github.repository == 'static-var/Marrow' && github.ref == 'refs/heads/main'
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -39,56 +39,25 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Set up JDK
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Compare the version with the release metadata
+      # The release tags this commit, so its README, site and starter must already have the new version.
+      - name: Require the version in the build, README, site and starter
         id: version
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          if [[ ! $RELEASE_VERSION =~ ^([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "The version must be <Blood release>-<Marrow version>, with three numbers in each part." >&2
-            exit 1
-          fi
-          blood_version=${BASH_REMATCH[1]}
-          ./gradlew -p marrow-plugin releaseProperties "-Pmarrow.bloodVersion=$blood_version"
-          metadata=marrow-plugin/build/release/release.properties
-          actual="$(sed -n 's/^bloodVersion=//p' "$metadata")-$(sed -n 's/^marrowVersion=//p' "$metadata")"
-          if [[ $actual != "$RELEASE_VERSION" ]]; then
-            echo "This commit builds version $actual, not $RELEASE_VERSION." >&2
-            exit 1
-          fi
-          echo "blood-version=$blood_version" >> "$GITHUB_OUTPUT"
+          scripts/check-release -- "$RELEASE_VERSION"
+          echo "blood-version=${RELEASE_VERSION%%-*}" >> "$GITHUB_OUTPUT"
 
-      - name: Test the local publication
-        env:
-          BLOOD_VERSION: ${{ steps.version.outputs.blood-version }}
-        run: |
-          ./gradlew -p marrow-plugin validatePlugins test \
-            --tests '*.PublicationTest' \
-            --tests '*.BloodInstallerTest' \
-            --tests '*.bindings.*' \
-            "-Pmarrow.bloodVersion=$BLOOD_VERSION"
-
-      # This test needs the Kotlin/Native that the previous step installs. Some other tests in its class need the Android SDK.
-      - name: Test the published plugin in another project
-        env:
-          BLOOD_VERSION: ${{ steps.version.outputs.blood-version }}
-        run: |
-          ./gradlew -p marrow-plugin test \
-            --tests '*.MarrowPluginTest.testsAndRunsFromTheJarAndThenHasNothingToDo' \
-            "-Pmarrow.bloodVersion=$BLOOD_VERSION"
+  check:
+    name: Check the release
+    needs: preflight
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
 
   publish:
     name: Publish to Gradle Plugin Portal
-    needs: check
+    needs: [preflight, check]
     if: inputs.publish == true
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -134,10 +103,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: |
-            This release has two Gradle plugins:
-
-            - `dev.staticvar.marrow` builds Blood packages for Kotlin Multiplatform modules and generates Kotlin bindings for them.
-            - `dev.staticvar.marrow.host-test` lets the Android host tests of a module without a Blood package call the Blood packages of the modules that it depends on.
+            This is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
 
             ```kotlin
             plugins {
@@ -145,15 +111,20 @@ jobs:
             }
             ```
 
-            This version always uses Blood ${{ needs.check.outputs.blood-version }}. To build Blood code, you need an Apple silicon Mac and an ARM64 JDK.
+            - [Add Marrow to your project](https://github.com/${{ github.repository }}/blob/marrow-gradle-plugin-v${{ inputs.version }}/README.md#add-marrow-to-your-project).
+            - [Upgrade from manual bindings](https://github.com/${{ github.repository }}/blob/marrow-gradle-plugin-v${{ inputs.version }}/README.md#upgrade-from-manual-bindings) if your build script still has a `BindingSpec` from Marrow 0.1.0.
+            - [Try the starter](https://github.com/${{ github.repository }}/tree/marrow-gradle-plugin-v${{ inputs.version }}/samples/starter), a complete project that gets Marrow from the Gradle Plugin Portal.
 
-            For a complete project, see [samples/starter](https://github.com/${{ github.repository }}/tree/marrow-gradle-plugin-v${{ inputs.version }}/samples/starter). It reads Marrow from a local repository. To use the Plugin Portal, remove the `exclusiveContent` block from its `settings.gradle.kts`.
+            This release has two Gradle plugins. Use the same version for both.
 
-            Gradle reviews new plugin IDs before they appear on the Plugin Portal, so this version can become available there later.
+            - [`dev.staticvar.marrow`](https://plugins.gradle.org/plugin/dev.staticvar.marrow/${{ inputs.version }}) builds Blood packages for Kotlin Multiplatform modules and generates Kotlin bindings for them.
+            - [`dev.staticvar.marrow.host-test`](https://plugins.gradle.org/plugin/dev.staticvar.marrow.host-test/${{ inputs.version }}) lets the Android host tests of a module without a Blood package call the Blood packages of the modules that it depends on.
+
+            This version always uses Blood ${{ needs.preflight.outputs.blood-version }}. To build Blood code, you need an Apple silicon Mac and an ARM64 JDK.
         run: |
           gh release create "$TAG" \
             --target "$GITHUB_SHA" \
-            --title "Marrow Gradle plugin $RELEASE_VERSION" \
+            --title "Marrow developer preview $RELEASE_VERSION" \
             --notes "$NOTES" \
             --generate-notes \
             --draft
@@ -164,10 +135,9 @@ jobs:
         env:
           GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
           GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
-          BLOOD_VERSION: ${{ needs.check.outputs.blood-version }}
         run: |
-          ./gradlew -p marrow-plugin publishPlugins --validate-only "-Pmarrow.bloodVersion=$BLOOD_VERSION"
-          ./gradlew -p marrow-plugin publishPlugins "-Pmarrow.bloodVersion=$BLOOD_VERSION"
+          ./gradlew -p marrow-plugin publishPlugins --validate-only
+          ./gradlew -p marrow-plugin publishPlugins
 
       - name: Publish GitHub release and tag
         env:

@@ -195,7 +195,10 @@ def types(run):
 
 
 def starter(run):
-    """Runs the tests of samples/starter in a copy outside this repository. Only a release that is not the default changes the plugin version."""
+    """Runs the tests of samples/starter in a copy outside this repository, with the plugin that this check publishes.
+
+    Without marrow.repository, the starter would use the Gradle Plugin Portal. Only a release that is not the default changes the plugin version.
+    """
     declared = declared_tests(STARTER / "src/commonTest")
     if not declared:
         raise Failed("samples/starter/src/commonTest declares no tests")
