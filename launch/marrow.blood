@@ -1,0 +1,1123 @@
+/// Marrow launch film. 30 seconds, 1920 x 1080, 60 fps, 120 BPM. Silent: the score is mixed later.
+/// Stage coordinates are 960 x 540 points. Every picture is type, polygons or a kernel in this file.
+namespace bloodshot.marrow
+
+// ── Results ───────────────────────────────────────────────────────────────────────────────────
+
+/// One measured ratio: Kotlin time divided by Blood time, in hundredths, from the same machine.
+@derive(Copy)
+priv struct Ratio { hundredths: u32 }
+
+priv const GRAY_JVM: Ratio = Ratio { hundredths: 360u32 }
+priv const GRAY_NATIVE: Ratio = Ratio { hundredths: 1394u32 }
+
+/// 60 s of 48 kHz PCM16 stereo to mono. On the JVM the Kotlin loop wins, so that ratio is Blood time
+/// divided by Kotlin time.
+priv const MONO_JVM_KOTLIN: Ratio = Ratio { hundredths: 405u32 }
+priv const MONO_NATIVE: Ratio = Ratio { hundredths: 751u32 }
+
+// ── Palette ───────────────────────────────────────────────────────────────────────────────────
+
+priv const PAPER: ui.Color = ui.Color.srgb(240u8, 242u8, 241u8, 1.0)
+priv const INK: ui.Color = ui.Color.srgb(21u8, 23u8, 27u8, 1.0)
+priv const RED: ui.Color = ui.Color.srgb(228u8, 55u8, 26u8, 1.0)
+priv const HOT: ui.Color = ui.Color.srgb(255u8, 78u8, 44u8, 1.0)
+/// The grey of the mark, dark enough for text.
+priv const DUSK: ui.Color = ui.Color.srgb(92u8, 92u8, 94u8, 1.0)
+priv const BONE: ui.Color = ui.Color.srgb(248u8, 236u8, 226u8, 1.0)
+priv const VOID: ui.Color = ui.Color.srgb(13u8, 3u8, 4u8, 1.0)
+
+priv const W: f32 = 960.0
+priv const H: f32 = 540.0
+priv const CX: f32 = 480.0
+priv const CY: f32 = 270.0
+priv const MARGIN: f32 = 48.0
+/// The core radius and the cut corner as shares of the mark's side (site/favicon.svg).
+priv const CORE: f32 = 0.21875
+priv const CUT: f32 = 0.1875
+
+// ── Clock ─────────────────────────────────────────────────────────────────────────────────────
+
+priv fn ns(s: f32) -> u64 { (s.to_f64() * 1000.0 + 0.5).to_u64() * 1_000_000 }
+
+/// Progress from `a` to `b` seconds through `e`.
+priv fn move_at(t: u64, a: f32, b: f32, e: bloodshot.Ease) -> f32 { bloodshot.curve_window(t, ns(a), ns(b) - ns(a), e) }
+priv fn snap(t: u64, a: f32, b: f32) -> f32 { move_at(t, a, b, bloodshot.Ease.snap()) }
+priv fn whip(t: u64, a: f32, b: f32) -> f32 { move_at(t, a, b, bloodshot.Ease.whip()) }
+/// A long arrival whose first frame is not a jump.
+priv fn glide(t: u64, a: f32, b: f32) -> f32 { move_at(t, a, b, bloodshot.Ease.CubicOut) }
+priv fn leave(t: u64, a: f32, b: f32) -> f32 { move_at(t, a, b, bloodshot.Ease.exit()) }
+priv fn line_at(t: u64, a: f32, b: f32) -> f32 { bloodshot.ramp(t, ns(a), ns(b) - ns(a)) }
+priv fn fade(t: u64, a: f32, b: f32) -> f32 { bloodshot.ease_window(t, ns(a), ns(b) - ns(a)) }
+priv fn mix(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+
+// ── Kernels ───────────────────────────────────────────────────────────────────────────────────
+
+priv const LIB: str = "
+constant float3 PAPER = float3(240, 242, 241) / 255.0f;
+constant float3 INK = float3(21, 23, 27) / 255.0f;
+constant float3 RED = float3(228, 55, 26) / 255.0f;
+constant float3 GREY = float3(110, 110, 110) / 255.0f;
+constant float3 BONE = float3(248, 236, 226) / 255.0f;
+constant float3 VOID = float3(13, 3, 4) / 255.0f;
+
+// The layers of site/art.js, lowest to highest, then two crimson printings of the same relief.
+constant float3 ART[18] = {
+  {226,229,228},{196,207,212},{142,165,178},{73,104,127},{30,52,74},{18,21,28},{92,18,12},{160,32,16},{228,55,26},
+  {252,98,58},{255,151,112},{255,200,172},{250,236,222},{255,200,172},{246,84,44},{204,42,18},{120,20,12},{22,20,26}};
+constant float3 NIGHT[18] = {
+  {13,3,4},{16,4,5},{20,5,6},{25,6,6},{31,7,7},{17,4,5},{38,8,8},{52,10,9},{70,13,11},
+  {88,16,13},{104,20,15},{84,15,12},{62,12,10},{84,15,12},{60,11,10},{42,8,8},{26,6,6},{9,2,3}};
+constant float3 FLESH[18] = {
+  {255,96,58},{250,84,46},{240,68,34},{228,55,26},{214,46,20},{196,38,17},{228,55,26},{244,72,38},{255,92,54},
+  {255,116,78},{255,140,102},{255,112,74},{255,92,54},{244,72,38},{228,55,26},{206,42,19},{184,34,16},{228,55,26}};
+
+inline float sq(float x) { return x * x; }
+inline float hill(float2 q, float x, float y, float rx, float ry) { return exp(-sq((q.x - x) / rx) - sq((q.y - y) / ry)); }
+inline float relief(float2 p, float t) {
+    float2 q = float2(
+        p.x + 0.55f * sin(p.y * 0.72f + 1.1f + t) + 0.16f * sin(p.y * 1.9f + p.x * 0.6f - 1.3f * t),
+        p.y + 0.62f * sin(p.x * 0.58f + 0.4f - 0.8f * t) + 0.14f * sin(p.x * 1.7f - p.y * 0.8f + t));
+    float body = 1.02f * hill(q, 6.6f, 4.9f, 3.5f, 2.7f) + 0.74f * hill(q, 12.6f, 3.4f, 2.5f, 2.3f)
+        + 0.5f * hill(q, 1.2f, 8.0f, 2.4f, 2.0f) + 0.42f * hill(q, 15.4f, 8.6f, 2.2f, 1.9f);
+    float signal = 0.05f * sin(q.x * 2.1f + sin(q.y * 1.3f)) * sin(q.y * 1.6f + 0.8f);
+    return clamp(0.05f + 0.92f * body + signal, 0.0f, 0.999f) * 18.0f;
+}
+// The picture at field point p. px is the width of one output pixel in field units.
+inline float3 art(float2 p, float px, float t, constant float3 *lut) {
+    const float unit = 16.0f / 1920.0f;
+    float h = relief(p, t);
+    int layer = int(h);
+    float dx = relief(p + float2(px, 0), t) - relief(p - float2(px, 0), t);
+    float dy = relief(p + float2(0, px), t) - relief(p - float2(0, px), t);
+    float slope = length(float2(dx, dy)) * 0.5f + 1e-5f;
+    float edge = (h - float(layer)) / slope;
+    float shade = 0.0f;
+    for (int i = 1; i <= 12; i++) {
+        float above = relief(p - float2(2, 1) * unit * float(i), t) - float(layer) - 1.0f;
+        if (above > 0.0f) shade += (1.0f - float(i) / 13.0f) * min(1.0f, above * 4.0f + 0.35f);
+    }
+    float facing = (dx + dy * 1.8f) / (slope * 4.2f);
+    float rimw = max(1.0f, 3.5f * unit / px);
+    float rim = edge < rimw ? facing * (1.0f - edge / rimw) * 0.5f : 0.0f;
+    float light = 1.03f + facing * 0.05f - min(0.62f, shade * 0.12f);
+    float3 top = lut[layer], under = lut[max(0, layer - 1)];
+    float cover = min(1.0f, edge);
+    float peak = max(top.r, max(top.g, top.b)) / 255.0f;
+    return saturate(mix(under * (facing > 0.0f ? 1.0f : 0.5f), top * light + rim * 150.0f * peak, cover) / 255.0f);
+}
+// native/filter.blood, on one pixel.
+inline float grayscale(float3 c) {
+    uint3 v = uint3(saturate(c) * 255.0f + 0.5f);
+    return float((77u * v.r + 150u * v.g + 29u * v.b + 128u) / 256u) / 255.0f;
+}
+inline float3 printed(float g) { return g < 0.5f ? mix(float3(34, 6, 7) / 255.0f, RED, g * 2.0f) : mix(RED, float3(255, 214, 192) / 255.0f, g * 2.0f - 1.0f); }
+inline float3 tone(float3 c, float mode) {
+    if (mode < 0.5f) return c;
+    float g = grayscale(c);
+    return mode < 1.5f ? float3(g) : printed(g);
+}
+// Source-over in linear light on a premultiplied sRGB target.
+inline void lay(device uchar4 &dst, float3 srgb, float a) {
+    if (a <= 0.0f) return;
+    float4 d = float4(dst.bgra) / 255.0f;
+    float3 c = bm_to_srgb(bm_to_lin(d.rgb) * (1.0f - a) + bm_to_lin(srgb) * a);
+    dst = uchar4(float4(c.bgr, d.a + (1.0f - d.a) * a) * 255.0f + 0.5f);
+}
+"
+
+/// Opens a kernel body: `lo` is the pixel in points from the stamp's corner, `pt` on the canvas.
+priv const HEAD: str = "(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh) return;
+    uint2 xy = uint2(u.x0, u.y0) + gid;
+    if (xy.x >= u.w || xy.y >= u.h) return;
+    float2 pt = (float2(xy) + 0.5f) / u.scale;
+    float2 lo = pt - float2(u.rx, u.ry);
+    float aa = 1.0f / u.scale;
+    uint idx = xy.y * u.stride + xy.x;
+    constant float *P = u.params;
+"
+
+/// The relief, whole or in cells. Left of the scan it has been through `grayscale`.
+///
+/// 0, 1 field point at the middle, 2 field units per point, 3 drift, 4 tone left of the scan,
+/// 5 tone right of it, 6 scan x, 7 half width of the magnified band, 8 cell size, 9 gain,
+/// 10 darkness at the foot, 11 printed width, 12 top-left cut, 13 bottom-right cut, 14 night ink,
+/// 15 print head.
+priv const ART_MSL: str = "${LIB}
+kernel void marrow_art${HEAD}
+    float2 size = float2(u.rw_pt, u.rh_pt);
+    float inside = saturate((P[11] - lo.x) / aa + 0.5f);
+    if (P[12] > 0.0f) inside *= saturate((lo.x + lo.y - P[12]) * 0.7071f / aa + 0.5f);
+    if (P[13] > 0.0f) inside *= saturate((size.x - lo.x + size.y - lo.y - P[13]) * 0.7071f / aa + 0.5f);
+    if (inside <= 0.0f) return;
+    float cell = P[8];
+    float d = 1.0f;
+    if (P[7] > 0.0f) {
+        const float pitch = 12.0f;
+        float left = floor((P[6] - P[7]) / pitch) * pitch, right = ceil((P[6] + P[7]) / pitch) * pitch;
+        if (lo.x >= left && lo.x < right) cell = pitch;
+    }
+    float2 q = lo;
+    float2 in_cell = float2(0.5f);
+    if (cell > 1.0f) {
+        q = (floor(lo / cell) + 0.5f) * cell;
+        in_cell = lo / cell - floor(lo / cell);
+    }
+    d = q.x - P[6];
+    float2 field = float2(P[0], P[1]) + (q - 0.5f * size) * P[2];
+    float px = P[2] * aa * (cell > 1.0f ? 2.0f : 1.0f);
+    float3 c;
+    if (P[14] > 0.5f) c = art(field, px, P[3], NIGHT);
+    else c = tone(art(field, px, P[3], ART), d < 0.0f ? P[4] : P[5]);
+    if (cell >= 6.0f) {
+        // Three lamps for each pixel on the colour side, one on the other side.
+        float gap = max(0.06f, aa / cell);
+        float2 w = abs(in_cell - 0.5f);
+        if (d < 0.0f) {
+            float near = P[7] > 0.0f ? saturate(1.0f + d / P[7]) : 1.0f;
+            float keep = 1.0f - gap * near;
+            c *= saturate((0.5f * keep - max(w.x, w.y)) * cell / aa + 0.5f);
+        } else {
+            float third = in_cell.x * 3.0f;
+            int lamp = min(2, int(third));
+            float open = saturate((0.5f - 3.0f * gap * 0.5f - abs(fract(third) - 0.5f)) * cell / (3.0f * aa) + 0.5f)
+                * saturate((0.5f - gap - w.y) * cell / aa + 0.5f);
+            float3 only = float3(lamp == 0, lamp == 1, lamp == 2);
+            // Each lamp keeps a floor of the other two inks, so that the mean light of a cell stays
+            // near that of the pixel. Lamps too small to read one by one give way to the pixel:
+            // the grid then resolves with no red flicker.
+            float apart = P[8] > 1.0f ? smoothstep(8.0f, 52.0f, cell) : 0.8f;
+            float blend = 0.40f;
+            float3 lamp_ink = saturate(only * dot(c, only) * 1.15f + blend * c);
+            c = mix(c, mix(c * 0.30f, lamp_ink, open), apart);
+        }
+    }
+    c *= P[9] * (1.0f - P[10] * smoothstep(0.38f, 1.0f, lo.y / size.y));
+    if (P[7] > 0.0f) {
+        float off = lo.x - P[6];
+        float core = saturate((1.5f - abs(off)) / aa + 0.5f);
+        float glow = exp(-abs(off) / 9.0f) * 0.75f + exp(-abs(off) / 46.0f) * 0.30f;
+        c = bm_to_srgb(bm_to_lin(saturate(c)) + bm_to_lin(float3(255, 74, 36) / 255.0f) * glow + core);
+    }
+    if (P[15] > 0.0f) c = mix(c, float3(1.0f, 0.93f, 0.88f), P[15] * saturate((2.2f - (P[11] - lo.x)) / aa));
+    lay(img[idx], saturate(c), inside * saturate(u.alpha));
+}
+"
+
+/// Marrow's mark (site/favicon.svg): two cut halves and a core.
+///
+/// 0, 1 centre, 2 side, 3 left and 4 right travel away from the seam, 5 left and 6 right travel
+/// along it, 7 cut, 8 core radius, 9..11 core ink, 12 core stretch, 13 core wobble, 14 how far each
+/// half has grown out of the seam, 15 turn in radians.
+priv const MARK_MSL: str = "${LIB}
+inline float half_cover(float2 p, float w, float h, float cut, float aa) {
+    // p has the seam at x = 0 and the outer edge at x = -w. The cut is top left.
+    float d = min(min(-p.x, p.x + w), min(p.y + h, h - p.y));
+    d = min(d, (p.x + w + p.y + h - cut) * 0.7071f);
+    return saturate(d / aa + 0.5f);
+}
+kernel void marrow_mark${HEAD}
+    float2 p = pt - float2(P[0], P[1]);
+    float co = cos(P[15]), si = sin(P[15]);
+    p = float2(co * p.x + si * p.y, co * p.y - si * p.x);
+    float h = P[2] * 0.5f, w = h * P[14], cut = P[2] * P[7];
+    if (h > 0.0f && w > 0.0f) {
+        float a = half_cover(p + float2(P[3], -P[5]), w, h, cut, aa);
+        float b = half_cover(-(p - float2(P[4], P[6])), w, h, cut, aa);
+        // Close the hairline where both halves share the seam.
+        if (P[3] + P[4] < 0.01f && abs(p.x) < aa && max(a, b) > 0.0f) { float s = a + b; a /= s; b /= s; lay(img[idx], (RED * a + GREY * b), 1.0f); }
+        else { lay(img[idx], RED, a * u.alpha); lay(img[idx], GREY, b * u.alpha); }
+    }
+    if (P[8] > 0.0f) {
+        float2 e = p / float2(1.0f / sqrt(P[12]), P[12]);
+        float th = atan2(e.y, e.x);
+        float r = P[8] * (1.0f + P[13] * (0.6f * sin(3.0f * th + u.time_s * 9.0f) + 0.4f * sin(5.0f * th - u.time_s * 13.0f)));
+        lay(img[idx], float3(P[9], P[10], P[11]), saturate((r - length(e)) / aa + 0.5f) * u.alpha);
+    }
+}
+"
+
+/// Fills the type already in the layer with the relief in fresh ink, and lets it run.
+///
+/// 0 baseline, 1 how far the ink has run (0..1), 2 seed, 3 drift, 4 field units per point,
+/// 5, 6 field point at the canvas corner, 7 spacing of the runs, 8 longest run, 9 seconds since
+/// the drops let go.
+priv const BLEED_MSL: str = "${LIB}
+kernel void marrow_bleed(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+    device const uchar4 *src [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh) return;
+    uint2 xy = uint2(u.x0, u.y0) + gid;
+    if (xy.x >= u.w || xy.y >= u.h) return;
+    float2 pt = (float2(xy) + 0.5f) / u.scale;
+    float aa = 1.0f / u.scale;
+    uint idx = xy.y * u.stride + xy.x;
+    constant float *P = u.params;
+    float a = float(src[idx].a) / 255.0f;
+    float s = pt.y - P[0];
+    if (P[1] > 0.0f && s > -3.0f) {
+        int here = int(floor(pt.x / P[7]));
+        float best = 1e6f;
+        for (int k = here - 1; k <= here + 1; k++) {
+            uint h = bm_hash32(uint(k + 4096) * 7919u + uint(P[2]));
+            float r0 = bm_u01(h), r1 = bm_u01(bm_hash32(h + 1u)), r2 = bm_u01(bm_hash32(h + 2u));
+            if (r2 < 0.34f) continue;
+            float cx = (float(k) + 0.2f + 0.6f * r0) * P[7];
+            uint2 root = uint2(clamp(float2(cx, P[0] - 1.5f) * u.scale, float2(0), float2(u.w - 1, u.h - 1)));
+            if (src[root.y * u.stride + root.x].a < 128) continue;
+            float w = mix(1.3f, 3.0f, r1);
+            float grown = saturate((P[1] - 0.25f * r0) / (1.0f - 0.25f * r0));
+            float run = P[8] * grown * mix(0.12f, 1.0f, r1 * r1);
+            if (run < 0.5f) continue;
+            float dx = abs(pt.x - cx);
+            float neck = s < run ? dx - w * (0.55f + 1.9f * exp(-max(s, 0.0f) / 4.5f)) : 1e6f;
+            float bead = length(float2(dx, (s - run) * 0.82f)) - w * (1.05f + 0.25f * r0);
+            best = min(best, min(neck, bead));
+            if (P[9] > 0.0f && r1 > 0.45f) {
+                float fall = run + 9.0f + 620.0f * P[9] * P[9] * mix(0.7f, 1.3f, r0);
+                best = min(best, length(float2(dx, (s - fall) * 0.62f)) - w * 0.85f);
+            }
+        }
+        a = max(a, saturate(-best / aa + 0.5f));
+    }
+    if (a <= 0.0f) { img[idx] = uchar4(0); return; }
+    float3 c = art(float2(P[5], P[6]) + pt * P[4], P[4] * aa, P[3], FLESH);
+    img[idx] = uchar4(0);
+    lay(img[idx], c, a);
+}
+"
+
+/// Two channels of silk that become one. Right of the join both channels draw their average.
+///
+/// 0, 1 where the join starts and ends, 2 amplitude, 3 channel offset from the middle,
+/// 4 how far the average has travelled, 5 light, 6 how far the picture has gathered into the middle.
+priv const WAVE_MSL: str = "${LIB}
+constant float CXS = 480.0f;
+inline float voice(float x, float t, float seed) {
+    float env = 0.34f + 0.66f * sq(sin(x * 0.0061f - t * 0.9f + seed * 2.3f)) * (0.55f + 0.45f * sin(x * 0.0173f - t * 2.1f + seed));
+    return env * (0.62f * sin(x * 0.0262f - t * 5.2f + seed) + 0.27f * sin(x * 0.0571f - t * 8.3f + seed * 3.1f) + 0.11f * sin(x * 0.119f - t * 13.0f + seed * 5.7f));
+}
+inline float joined(float x, constant float *P) {
+    return smoothstep(P[0], P[1], x) * (1.0f - smoothstep(P[4] - 110.0f, P[4], x));
+}
+kernel void marrow_wave${HEAD}
+    float x = lo.x, y = lo.y - 0.5f * u.rh_pt;
+    float t = u.time_s;
+    float gather = P[6];
+
+    if (abs(x - CXS) > CXS * (1.0f - gather) + 1.0f) return;
+    float l = voice(x, t, 0.4f), r = voice(x, t, 2.9f), m = 0.5f * (l + r);
+    float l1 = voice(x + 1.0f, t, 0.4f) - l, r1 = voice(x + 1.0f, t, 2.9f) - r, m1 = 0.5f * (l1 + r1);
+    float j = joined(x, P), jd = joined(x + 1.0f, P) - j;
+    float amp = P[2];
+    float3 light = float3(0);
+    const int N = 26;
+    for (int ch = 0; ch < 2; ch++) {
+        float side = ch == 0 ? -1.0f : 1.0f;
+        float s = ch == 0 ? l : r, s1 = ch == 0 ? l1 : r1;
+        float base = side * P[3] * (1.0f - j);
+        float v = mix(s, m, j), v1 = mix(s1, m1, j) + (m - s) * jd;
+        float3 ink = ch == 0 ? float3(1.0f, 0.070f, 0.018f) : mix(float3(0.80f, 0.70f, 0.62f), float3(1.0f, 0.30f, 0.16f), j * 0.6f);
+        float3 sum = float3(0);
+        for (int k = 0; k < N; k++) {
+            float a = (float(k) + 0.5f) / float(N) * 2.0f - 1.0f;
+            float bow = 1.0f - a * a;
+            float yk = base + amp * (v * a + v1 * 9.0f * bow);
+            float grad = amp * v1 * a - side * P[3] * jd;
+            float dist = abs(y - yk) / sqrt(1.0f + grad * grad);
+            float w = 0.46f + 0.34f * (1.0f - bow);
+            sum += ink * (saturate((w - dist) / aa + 0.5f) * (0.30f + 0.70f * a * a) + 0.035f * exp(-dist / 5.0f));
+        }
+        light += sum;
+    }
+    light *= P[5];
+    float4 d = float4(img[idx].bgra) / 255.0f;
+    float3 c = bm_to_srgb(bm_to_lin(d.rgb) + light);
+    img[idx] = uchar4(float4(c.bgr, d.a) * 255.0f + 0.5f);
+}
+"
+
+// ── Type ──────────────────────────────────────────────────────────────────────────────────────
+
+priv const BODONI: str = "/System/Library/Fonts/Supplemental/Bodoni 72.ttc"
+priv const HELVETICA: str = "/System/Library/Fonts/HelveticaNeue.ttc"
+priv const MENLO: str = "/System/Library/Fonts/Menlo.ttc"
+
+/// A measured face and where its baseline sits in a line box, as a share of the size.
+priv struct Voice { table: bloodshot.FaceTable, drop: f32 }
+
+priv fn voice(path: str, name: str, slot: u8) -> Voice needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    if !bloodshot.register_font_face(path, name, slot) {
+        fail bloodshot.err(bloodshot.ErrorKind.Host, "the film needs the macOS font $name")
+    }
+    let .Some(table) = bloodshot.FaceTable.measure(slot) else {
+        fail bloodshot.err(bloodshot.ErrorKind.Host, "cannot measure $name")
+    }
+    Voice { table: move table, drop: bloodshot.TypeBox.measure(100.0, slot).base_rel / 100.0 }
+}
+
+priv fn Voice.width(o: Voice, text: str, size: f32, track: f32) -> f32 {
+    let gaps = bloodshot.utf8_codepoint_count(text)
+    o.table.advance(text, size) + if gaps > 1 { (gaps - 1).to_f32() * track * size } else { 0.0 }
+}
+
+/// One line with its baseline at `y`. A tracked line is set letter by letter on measured edges.
+priv fn Voice.set(
+    o: Voice, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage,
+    key: str, text: str, x: f32, y: f32, size: f32, track: f32, ink: ui.Color,
+) {
+    let top = y - o.drop * size
+    if track == 0.0 {
+        o.table.draw_text(mut v, mut stage, key, text, x, top, size, ink, 0.0, 0)
+        return
+    }
+    let at: u64 = 0
+    let k: u64 = 0
+    while at < text.len {
+        let next = text.next_grapheme(at)
+        if text.byte(at) != ' ' {
+            let left = x + o.table.edge(text, k, size) + k.to_f32() * track * size
+            o.table.draw_text(mut v, mut stage, "${key}_$k", text[at..next], left, top, size, ink, 1.0, 0)
+        }
+        at = next
+        k += 1
+    }
+}
+
+// ── Film ──────────────────────────────────────────────────────────────────────────────────────
+
+priv struct Film {
+    bodoni: Voice
+    italic: Voice
+    sans: Voice
+    mono: Voice
+    art: bloodshot.gpu.ShaderId
+    mark: bloodshot.gpu.ShaderId
+    bleed: bloodshot.gpu.ShaderId
+    wave: bloodshot.gpu.ShaderId
+}
+
+
+priv const FRAME: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: W, h: H }
+
+/// What the relief shows and how. The defaults are the site's picture, uncut, in colour.
+@derive(Copy)
+priv struct Relief {
+    x: f32 = 8.0
+    y: f32 = 4.5
+    zoom: f32 = 0.0166667
+    drift: f32 = 0.0
+    left: f32 = 0.0
+    right: f32 = 0.0
+    scan: f32 = -1000.0
+    band: f32 = 0.0
+    cell: f32 = 0.0
+    gain: f32 = 1.0
+    foot: f32 = 0.0
+    printed: f32 = 4000.0
+    cut_tl: f32 = 0.0
+    cut_br: f32 = 0.0
+}
+
+priv fn Film.relief(f: Film, mut stage: bloodshot.Stage, at: ui.Rect, r: Relief, night: bool, head: f32) {
+    let p = bloodshot.gpu.CustomParams.zero().vec4(0, r.x, r.y, r.zoom, r.drift).vec4(4, r.left, r.right, r.scan, r.band)
+        .vec4(8, r.cell, r.gain, r.foot, r.printed).vec4(12, r.cut_tl, r.cut_br, if night { 1.0 } else { 0.0 }, head)
+    stage.shader(at, f.art.stamp(p), 0.0, 1.0)
+}
+
+/// The mark in motion. The defaults are the mark at rest around the middle of the frame.
+@derive(Copy)
+priv struct Mark {
+    x: f32 = CX
+    y: f32 = CY
+    side: f32 = 270.0
+    apart: f32 = 0.0
+    shear: f32 = 0.0
+    cut: f32 = CUT
+    core: f32 = 59.0625
+    ink: ui.Color = INK
+    stretch: f32 = 1.0
+    wobble: f32 = 0.0
+    grown: f32 = 1.0
+    turn: f32 = 0.0
+}
+
+priv fn encode(c: f32) -> f32 { if c <= 0.0031308 { c * 12.92 } else { 1.055 * std.f32.pow(c, 1.0 / 2.4) - 0.055 } }
+
+priv fn Film.mark(f: Film, mut stage: bloodshot.Stage, m: Mark, now: f32) {
+    let p = bloodshot.gpu.CustomParams.zero().vec4(0, m.x, m.y, m.side, m.apart).vec4(4, m.apart, -m.shear, m.shear, m.cut)
+        .vec4(8, m.core, encode(m.ink.r), encode(m.ink.g), encode(m.ink.b)).vec4(12, m.stretch, m.wobble, m.grown, m.turn)
+    stage.shader(FRAME, f.mark.stamp(p), now, 1.0)
+}
+
+priv fn flat(mut v: ui.View<bloodshot.PreviewMsg>, key: str, r: ui.Rect, ink: ui.Color) {
+    let _ = bloodshot.draw_panel_spec(mut v, key, r, bloodshot.PanelSpec { fill: ink })
+}
+
+/// Output pixels in one point. Masks are set in pixels.
+priv fn density(stage: bloodshot.Stage) -> f32 { stage.output.width_px.to_f32() / W }
+
+/// Keeps the layer between `from` and `to`, in points before its transform.
+priv fn columns(stage: bloodshot.Stage, from: f32, to: f32) -> bloodshot.gpu.LayerEffect {
+    let k = density(stage)
+    bloodshot.gpu.LayerEffect.mask(bloodshot.gpu.Mask {
+        shape: .RoundedBox, center_x_px: (from + to) * 0.5 * k, center_y_px: CY * k, half_width_px: (to - from) * 0.5 * k, half_height_px: H * k
+    })
+}
+
+/// Keeps everything left of a 45 degree edge that crosses y = 270 at `x`. The edge has the angle of the mark's cut.
+priv fn before_edge(stage: bloodshot.Stage, x: f32) -> bloodshot.gpu.LayerEffect {
+    let k = density(stage)
+    let reach: f32 = 1500.0
+    let back = reach * 0.70710678
+    bloodshot.gpu.LayerEffect.mask(bloodshot.gpu.Mask {
+        shape: .RoundedBox, center_x_px: (x - back) * k, center_y_px: (CY - back) * k
+        half_width_px: reach * k, half_height_px: 3000.0 * k, angle_deg: 45.0
+    })
+}
+
+// 0 to 4 s. Write in Blood. Call from Kotlin.
+
+priv const HOOK_Y: f32 = 418.0
+priv const BLOOD: f32 = 340.0
+priv const KOTLIN: f32 = 312.0
+priv const STOP: f32 = 27.0
+/// The mark so large that its halves are the whole frame, and the core that they close on.
+priv const OPEN: f32 = 1400.0
+priv const WIDE_CORE: f32 = 120.0
+
+/// The middle of a full stop after `word`, which starts at `left`.
+priv fn stop_x(o: Voice, word: str, left: f32, size: f32, track: f32) -> f32 { left + o.width(word, size, track) + STOP + 12.0 }
+
+priv fn Film.write(f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let now = bloodshot.secs(t)
+    stage.plate_ground_full(VOID)
+    f.relief(mut stage, FRAME, Relief {
+        x: 6.9, y: 4.6, zoom: 0.0118 - 0.0011 * now, drift: 0.22 * now, foot: 0.55, gain: 0.92
+    }, true, 0.0)
+
+    let gone = leave(t, 1.72, 2.0)
+    let words: [str; 2] = ["Write", "in"]
+    let starts: [f32; 2] = [-0.1, 0.20]
+    let x = MARGIN - 2.0
+    for k in 0..2 {
+        let u = snap(t + ns(0.12), starts[k] + 0.12, starts[k] + 0.60)
+        if u <= 0.0 { continue }
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 46.0 * (1.0 - u), anchor_x: x, anchor_y: 150.0, sx: mix(1.16, 1.0, u), sy: mix(1.16, 1.0, u), opacity: bloodshot.smoother(u * 2.0) })
+        f.italic.set(mut v, mut stage, "write$k", words[k], x, 142.0, 128.0, 0.0, BONE)
+        stage.layer_end(v)
+        x += f.italic.width(words[k], 128.0, 0.0) + 30.0
+    }
+
+    // Each letter is drawn up out of the baseline, then the ink runs back down.
+    let size = BLOOD
+    let left = MARGIN - 8.0
+    let drop_x = stop_x(f.bodoni, "Blood", left, size, -0.022)
+    for k in 0..5 {
+        let lag = k.to_f32() * 0.034
+        let u = glide(t, 0.38 + lag, 0.84 + lag)
+        if u <= 0.0 { continue }
+        let glyph = left + f.bodoni.table.edge("Blood", k, size) - k.to_f32() * 0.022 * size
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: glyph, anchor_y: HOOK_Y, sy: mix(0.02, 1.0, u), sx: mix(0.86, 1.0, u), opacity: ui.clamp01(u * 3.0) })
+        f.bodoni.set(mut v, mut stage, "blood$k", "Blood"[k..k + 1], glyph, HOOK_Y, size, 0.0, HOT)
+        let run = move_at(t, 0.62 + lag, 2.1, bloodshot.Ease.CubicOut)
+        let p = bloodshot.gpu.CustomParams.zero().vec4(0, HOOK_Y, run, 11.0, 0.5 + 0.35 * now).vec4(4, 0.0125, 0.6, 0.4, 13.0)
+            .vec4(8, 150.0, std.num.max<f32>(now - 1.12, 0.0), 0.0, 0.0)
+        stage.shader(FRAME, f.bleed.stamp(p), now, 1.0)
+        stage.layer_end(v)
+    }
+
+    // The full stop lands, swells and opens onto the next scene.
+    let land = snap(t, 0.76, 1.10)
+    if land > 0.0 {
+        let swell = leave(t, 1.5, 2.0)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+        f.mark(mut stage, Mark {
+            x: mix(drop_x, 700.0, swell), y: mix(HOOK_Y - STOP, 300.0, swell), side: 0.0
+            core: STOP * land + 840.0 * swell, ink: RED, wobble: 0.05 * (1.0 - swell) * land
+        }, now)
+        f.mark(mut stage, Mark {
+            x: mix(drop_x, 700.0, gone), y: mix(HOOK_Y - STOP, 300.0, gone), side: 0.0, core: 830.0 * gone, ink: PAPER
+        }, now)
+        stage.layer_end(v)
+    }
+}
+
+priv fn Film.call(f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let now = bloodshot.secs(t)
+    stage.plate_ground_full(PAPER)
+
+    let words: [str; 2] = ["Call", "from"]
+    let starts: [f32; 2] = [1.94, 2.44]
+    let x = MARGIN - 4.0
+    for k in 0..2 {
+        let u = snap(t, starts[k], starts[k] + 0.34)
+        if u > 0.0 {
+            stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: -90.0 * (1.0 - u), opacity: ui.clamp01(u * 3.0) })
+            stage.bleed_begin(v)
+            f.sans.set(mut v, mut stage, "call$k", words[k], x, 142.0, 122.0, -0.045, INK)
+            stage.bleed_end(v)
+            stage.layer_end(v)
+        }
+        x += f.sans.width(words[k], 122.0, -0.045) + 28.0
+    }
+
+    let size = KOTLIN
+    let left = MARGIN - 16.0
+    let drop_x = stop_x(f.sans, "Kotlin", left, size, -0.042)
+    let go = whip(t, 3.44, 3.94)
+    let stop = mix(drop_x, CX, go)
+    for k in 0..6 {
+        let lag = k.to_f32() * 0.022
+        let u = snap(t, 2.90 + lag, 3.26 + lag)
+        if u <= 0.0 { continue }
+        let glyph = left + f.sans.table.edge("Kotlin", k, size) - k.to_f32() * 0.042 * size
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: 64.0 * (1.0 - u), opacity: ui.clamp01(u * 2.0) })
+        stage.bleed_begin(v)
+        f.sans.set(mut v, mut stage, "kotlin$k", "Kotlin"[k..k + 1], glyph, HOOK_Y, size, 0.0, INK)
+        stage.bleed_end(v)
+        if go > 0.0 { stage.layer_effect(columns(stage, -3000.0, stop)) }
+        stage.layer_end(v)
+    }
+
+    // Kotlin's full stop takes back the word on its way to the middle, where it is the core. The
+    // halves close on it at 4 s.
+    let land = snap(t, 3.06, 3.32)
+    if land > 0.0 {
+        let shut = leave(t, 3.54, 4.0)
+        let side = OPEN
+        let core = Mark {
+            x: stop, y: mix(HOOK_Y - STOP, CY, go), side: 0.0
+            core: mix(STOP * land, WIDE_CORE, go)
+        }
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+        f.mark(mut stage, core, now)
+        stage.layer_end(v)
+        if shut > 0.0 {
+            stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+            f.mark(mut stage, Mark { side, apart: 520.0 * (1.0 - shut), shear: 90.0 * (1.0 - shut), cut: 0.0, core: 0.0 }, now)
+            f.mark(mut stage, core, now)
+            stage.layer_end(v)
+        }
+    }
+}
+
+// 4 to 7 s. The lock.
+
+priv fn Film.lock(f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let now = bloodshot.secs(t)
+    stage.plate_ground_full(PAPER)
+
+    let small = whip(t, 4.10, 4.62)
+    let dive = leave(t, 6.5, 7.0)
+    let hit = bloodshot.flash(t, ns(4.0), ns(0.34))
+    let side = mix(OPEN, 268.0, small)
+    let core = mix(WIDE_CORE, 268.0 * CORE, small)
+    let x = mix(CX, 184.0, small) + 7.0 * hit * std.f32.sin(now * 92.0)
+
+    let word = move_at(t, 4.46, 4.96, bloodshot.Ease.QuadOut)
+    let left: f32 = 356.0
+    if word > 0.0 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: -90.0 * dive, opacity: ui.clamp01(word * 8.0) })
+        stage.bleed_begin(v)
+        f.sans.set(mut v, mut stage, "marrow", "Marrow", left - 8.0, 262.0, 168.0, -0.045, INK)
+        stage.bleed_end(v)
+        if word < 1.0 { stage.layer_effect(before_edge(stage, mix(330.0, 800.0, word))) }
+        stage.layer_end(v)
+    }
+    let lines: [str; 2] = ["A Gradle plugin for", "Kotlin Multiplatform"]
+    for k in 0..2 {
+        let from = 5.0 + 0.25 * k.to_f32()
+        let u = snap(t, from - 0.04, from + 0.42)
+        if u <= 0.0 { continue }
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: -34.0 * (1.0 - u) - 90.0 * dive, opacity: bloodshot.smoother(u * 1.6) })
+        f.sans.set(mut v, mut stage, "what$k", lines[k], left, 326.0 + 52.0 * k.to_f32(), 45.0, -0.028, if k == 0 { DUSK } else { INK })
+        stage.layer_end(v)
+    }
+
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    let m = Mark { x, side, cut: CUT * ui.clamp01(small * 1.5), core: core * (1.0 + 0.10 * hit), stretch: 1.0 + 0.16 * hit }
+    f.mark(mut stage, m, now)
+    if dive > 0.0 {
+        f.mark(mut stage, Mark { x: mix(x, CX, dive), side: 0.0, core: core + 760.0 * dive, ink: bloodshot.mix_color(INK, VOID, ui.clamp01(dive * 2.0)) }, now)
+    }
+    stage.layer_end(v)
+}
+
+// 7 to 10.5 s. The source becomes the call.
+
+priv const CODE: f32 = 31.0
+priv const CALL: f32 = 44.5
+priv const CALL_Y: f32 = 316.0
+
+/// A typed run comes up over its first letters.
+priv fn fresh(letters: u64) -> f32 { ui.clamp01(letters.to_f32() / 4.0) }
+
+priv fn Film.source(f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let now = bloodshot.secs(t)
+    let turn = whip(t, 8.98, 9.42)
+    stage.plate_ground_full(if t >= ns(9.2) { PAPER } else { VOID })
+    let up = fade(t, 7.0, 7.4)
+    f.relief(mut stage, FRAME, Relief {
+        x: 9.6 - 0.12 * now, y: 4.3, zoom: 0.0098, drift: 2.0 + 0.16 * now, foot: 0.3, gain: 0.72 * up
+    }, true, 0.0)
+
+    let wide = f.mono.table.advance("0", CODE)
+    let push = whip(t, 8.46, 9.02)
+    let dim = 1.0 - fade(t, 8.44, 8.76)
+    let soft = ui.Color.srgb(232u8, 118u8, 96u8, 1.0)
+    let first: f32 = 292.0
+    let second: f32 = 340.0
+
+    // Text arrives in two bursts. The core is the caret.
+    let typed = [
+        (line_at(t, 7.12, 7.80) * 31.0 + 0.5).to_u64()
+        (line_at(t, 7.88, 8.44) * 50.0 + 0.5).to_u64()
+    ]
+    if dim > 0.01 {
+        let title = snap(t, 6.98, 7.5)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: -44.0 * (1.0 - title) - 40.0 * push, opacity: dim * bloodshot.smoother(title * 1.5) })
+        f.italic.set(mut v, mut stage, "title", "Export from Blood.", MARGIN - 1.0, 178.0, 82.0, 0.0, BONE)
+        stage.layer_end(v)
+        let parts: [(u64, u64, str, ui.Color); 5] = [
+            (0, 0, "@export(", soft), (0, 8, "\"marrow_grayscale\"", HOT), (0, 26, ")", soft)
+            (1, 0, "pub fn", soft), (1, 16, "(rgb: [u8], mut gray: [u8]) {", BONE)
+        ]
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: -40.0 * push, opacity: dim })
+        for k in 0..parts.len {
+            let (row, at, text, ink) = parts[k]
+            let seen = if typed[row] > at { std.num.min<u64>(typed[row] - at, text.len) } else { 0 }
+            if seen == 0 { continue }
+            f.mono.set(mut v, mut stage, "code$k", text[0..seen], MARGIN + at.to_f32() * wide, if row == 0 { first } else { second }, CODE, 0.0, bloodshot.with_alpha(ink, fresh(typed[row] - at)))
+        }
+        let row: u64 = if typed[1] > 0 { 1 } else { 0 }
+        let caret = MARGIN + (std.num.min<u64>(typed[row], if row == 0 { 27 } else { 46 }).to_f32() + 0.75) * wide
+        f.mark(mut stage, Mark { x: caret, y: (if row == 0 { first } else { second }) - 10.0, side: 0.0, core: 9.0 * snap(t, 7.0, 7.2), ink: HOT }, now)
+        stage.layer_end(v)
+    }
+
+    // The name keeps its place while the world behind it changes.
+    let wide_call = f.mono.table.advance("0", CALL)
+    let name_x = MARGIN + 9.0 * wide_call
+    let name_from = MARGIN + 7.0 * wide
+    let seen = if typed[1] > 7 { std.num.min<u64>(typed[1] - 7, 9) } else { 0 }
+    if seen > 0 && turn < 1.0 {
+        let s = mix(CODE / CALL, 1.0, push)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: name_x, anchor_y: CALL_Y, sx: s, sy: s, tx: mix(name_from - name_x, 0.0, push), ty: mix(second - CALL_Y, 0.0, push) })
+        f.mono.set(mut v, mut stage, "name", "grayscale"[0..seen], name_x, CALL_Y, CALL, 0.0, bloodshot.with_alpha(bloodshot.mix_color(BONE, HOT, push), fresh(typed[1] - 7) * (1.0 - fade(t, 9.28, 9.41))))
+        stage.layer_end(v)
+    }
+    if turn > 0.0 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: ui.clamp01(turn * 80.0) })
+        let title = snap(t, 9.10, 9.62)
+        let open = snap(t, 9.22, 9.66)
+        stage.bleed_begin(v)
+        flat(mut v, "sheet", FRAME, PAPER)
+        f.sans.set(mut v, mut stage, "auto", "Automatic", MARGIN - 4.0 + 90.0 * (1.0 - title), 118.0, 84.0, -0.045, INK)
+        f.sans.set(mut v, mut stage, "bind", "Kotlin bindings.", MARGIN - 4.0 + 150.0 * (1.0 - title), 200.0, 84.0, -0.045, INK)
+        f.mono.set(mut v, mut stage, "owner", "Bindings.", MARGIN - 60.0 * (1.0 - open), CALL_Y, CALL, 0.0, bloodshot.with_alpha(INK, open))
+        f.mono.set(mut v, mut stage, "called", "grayscale", name_x, CALL_Y, CALL, 0.0, RED)
+        f.mono.set(mut v, mut stage, "args", "(rgb, 0, gray)", name_x + 9.0 * wide_call + 60.0 * (1.0 - open), CALL_Y, CALL, 0.0, bloodshot.with_alpha(INK, open))
+        stage.bleed_end(v)
+        // The name carries over. Everything around it is new.
+        let rule = snap(t, 9.5, 9.98)
+        if rule > 0.0 {
+            flat(mut v, "rule_r", ui.Rect.new(name_x, 336.0, 9.0 * wide_call * rule, 6.0), bloodshot.with_alpha(RED, ui.clamp01(rule * 4.0)))
+            f.sans.set(mut v, mut stage, "made", "Generated by Marrow at build time.", MARGIN, 420.0, 34.0, -0.02, bloodshot.with_alpha(INK, rule))
+        }
+        stage.layer_effect(before_edge(stage, mix(-330.0, 1300.0, turn)))
+        stage.layer_end(v)
+    }
+}
+
+// 10.5 to 14.5 s. RGB in, gray out, one frame.
+
+priv const PIC: ui.Rect = ui.Rect { x: 48.0, y: 226.0, w: 480.0, h: 270.0 }
+priv const CELL_W: f32 = 192.0
+priv const CELL_H: f32 = 108.0
+priv const ROW_Y: f32 = 288.0
+
+priv fn lerp_rect(a: ui.Rect, b: ui.Rect, u: f32) -> ui.Rect {
+    ui.Rect.new(mix(a.x, b.x, u), mix(a.y, b.y, u), mix(a.w, b.w, u), mix(a.h, b.h, u))
+}
+
+/// The drift of the picture in the pixel shot. It stops when the picture becomes a frame.
+priv fn drift_at(t: u64) -> f32 { 0.10 * (bloodshot.secs(std.num.min<u64>(t, ns(13.0))) - 13.0) }
+
+priv fn Film.pixels(f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let steps: [f32; 7] = [120.0, 60.0, 30.0, 20.0, 12.0, 6.0, 0.0]
+    let k = std.num.min<u64>((line_at(t, 10.5, 11.375) * 7.0).to_u64(), 6)
+    let scan = mix(-150.0, W + 150.0, move_at(t, 11.4, 12.78, bloodshot.Ease.QuadInOut))
+    let near = 1.0 - 0.10 * move_at(t, 10.5, 13.0, bloodshot.Ease.QuadOut)
+    stage.plate_ground_full(INK)
+    f.relief(mut stage, FRAME, Relief {
+        zoom: 16.0 / W * (near + 0.0), drift: drift_at(t), left: 1.0, scan, band: 66.0, cell: steps[k], foot: 0.80 * (1.0 - fade(t, 12.7, 13.0))
+    }, false, 0.0)
+
+    let sides: [str; 2] = ["Gray", "RGB"]
+    let notes: [str; 2] = ["1 byte per pixel", "3 bytes per pixel"]
+    let out = fade(t, 12.74, 12.94)
+    for s in 0..2 {
+        let u = if s == 0 { 1.0 } else { snap(t, 11.0, 11.4) }
+        let x = if s == 0 { MARGIN - 5.0 } else { W - MARGIN - f.sans.width("RGB", 116.0, -0.045) }
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 40.0 * (1.0 - u), opacity: u * (1.0 - out) })
+        f.sans.set(mut v, mut stage, "side$s", sides[s], x, 446.0, 116.0, -0.045, BONE)
+        f.sans.set(mut v, mut stage, "note$s", notes[s], if s == 0 { MARGIN } else { W - MARGIN - f.sans.width(notes[s], 28.0, -0.01) }, 488.0, 28.0, -0.01, BONE)
+        stage.layer_effect(if s == 0 { columns(stage, -3000.0, scan) } else { columns(stage, scan, 3000.0) })
+        stage.layer_end(v)
+    }
+}
+
+priv fn Film.count(f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    stage.plate_ground_full(PAPER)
+    let land = whip(t, 13.0, 13.46)
+    let go = whip(t, 14.20, 14.5)
+    let at = lerp_rect(lerp_rect(FRAME, PIC, land), ui.Rect.new(768.0, ROW_Y, CELL_W, CELL_H), go)
+
+    let u = move_at(t, 13.12, 13.62, bloodshot.Ease.QuadOut)
+    if u > 0.0 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: -150.0 * go, opacity: ui.clamp01(u * 8.0) * (1.0 - bloodshot.smoother(go * 1.3)) })
+        stage.bleed_begin(v)
+        f.sans.set(mut v, mut stage, "count", "2,073,600", MARGIN - 10.0, 184.0, 208.0, -0.05, INK)
+        stage.bleed_end(v)
+        if u < 1.0 { stage.layer_effect(before_edge(stage, mix(-60.0, 660.0, u))) }
+        stage.layer_end(v)
+    }
+    let lines: [str; 2] = ["pixels in one", "1080p frame."]
+    for k in 0..2 {
+        let s = snap(t, 13.24 + 0.08 * k.to_f32(), 13.66 + 0.08 * k.to_f32())
+        if s <= 0.0 { continue }
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: 80.0 * (1.0 - s) + 120.0 * go, opacity: bloodshot.smoother(s * 1.6) * (1.0 - bloodshot.smoother(go * 1.6)) })
+        stage.bleed_begin(v)
+        f.sans.set(mut v, mut stage, "frame$k", lines[k], 560.0, 296.0 + 60.0 * k.to_f32(), 57.0, -0.04, INK)
+        stage.bleed_end(v)
+        stage.layer_end(v)
+    }
+    // The frame crosses as a ghost and is solid again when it lands.
+    let ghost = fade(t, 14.22, 14.34) * (1.0 - fade(t, 14.40, 14.50))
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: mix(1.0, 0.13, ghost) })
+    f.relief(mut stage, at, Relief { zoom: 16.0 / at.w * mix(0.9, 1.0, land), left: 1.0, right: 1.0, cut_tl: mix(0.0, 34.0, land) * at.w / PIC.w, cut_br: mix(0.0, 34.0, land) * at.w / PIC.w }, false, 0.0)
+    stage.layer_end(v)
+}
+
+// 14.5 to 19 s. In the time that the Kotlin loop converts one frame.
+
+priv fn hundredths(n: u32) -> str {
+    let c = n % 100
+    "${n / 100}.${if c < 10 { "0" } else { "" }}$c"
+}
+
+/// Prints `done` frames left to right from cell `first`, and the frame that the loop is on.
+priv fn Film.wall(f: Film, mut stage: bloodshot.Stage, rows: u64, ratio: f32, u: f32, ghost: f32, gain: f32) {
+    let top = ROW_Y - (rows - 1).to_f32() * CELL_H
+    let cells = rows * 5
+    for k in 0..cells {
+        let loop_cell = k == cells - 1
+        let share = if loop_cell { 1.0 } else { ui.clamp01(ratio - k.to_f32()) }
+        if share <= 0.0 { continue }
+        let at = ui.Rect.new((k % 5).to_f32() * CELL_W + 1.0, top + (k / 5).to_f32() * CELL_H + 1.0, CELL_W - 2.0, CELL_H - 2.0)
+        let look = Relief {
+            zoom: 16.0 / CELL_W, left: 1.0, right: if loop_cell { 1.0 } else { 2.0 }, gain
+            cut_tl: if loop_cell { 0.0 } else { 14.0 }, cut_br: if loop_cell { 14.0 } else { 0.0 }
+        }
+        let p = bloodshot.gpu.CustomParams.zero().vec4(0, look.x, look.y, look.zoom, look.drift).vec4(4, look.left, look.right, look.scan, 0.0)
+        // The empty share of the last cell stays visible as a ghost, so the fraction can be read.
+        stage.shader(at, f.art.stamp(p.vec4(8, 0.0, 1.0, 0.0, 4000.0).vec4(12, look.cut_tl, look.cut_br, 0.0, 0.0)), 0.0, ghost)
+        let done = if loop_cell { u } else { ui.clamp01(ratio * u - k.to_f32()) }
+        if done > 0.0 {
+            f.relief(mut stage, at, Relief { printed: done * at.w, ..look }, false, if done < share { 1.0 } else { 0.0 })
+        }
+    }
+}
+
+priv fn Film.race(
+    f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>,
+    from: f32, ratio: Ratio, rows: u64, host: str,
+) {
+    let dark = rows > 1
+    let ground = if dark { VOID } else { PAPER }
+    let ink = if dark { BONE } else { INK }
+    stage.plate_ground_full(ground)
+    if dark {
+        f.relief(mut stage, FRAME, Relief { x: 4.6, y: 6.2, zoom: 0.010, drift: 4.0 + 0.12 * bloodshot.secs(t), gain: 0.7, foot: 0.2 }, true, 0.0)
+    }
+
+    let whole = ratio.hundredths.to_f32() / 100.0
+    let start = from + 0.25
+    let stop = from + 1.0
+    let u = line_at(t, start, stop)
+    let shut = if dark { leave(t, 18.62, 19.0) } else { 0.0 }
+    let ready = snap(t, from - 0.02, from + 0.3)
+    let gone = bloodshot.smoother(shut * 1.6)
+
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: CX, anchor_y: 234.0, ty: 36.0 * shut, sy: mix(1.0, 0.006, shut) })
+    if !dark {
+        // The frame from the last shot has landed on the cell of the loop.
+        let left_over = 1.0 - fade(t, from, from + 0.24)
+        let p = bloodshot.gpu.CustomParams.zero().vec4(0, 8.0, 4.5, 16.0 / CELL_W, 0.0).vec4(4, 1.0, 1.0, -1000.0, 0.0).vec4(8, 0.0, 1.0, 0.0, 4000.0).vec4(12, 13.6, 13.6, 0.0, 0.0)
+        stage.shader(ui.Rect.new(768.0, ROW_Y, CELL_W, CELL_H), f.art.stamp(p), 0.0, left_over)
+    }
+    f.wall(mut stage, rows, whole, u, if dark { 0.16 } else { 0.13 } * ready, if dark { 0.58 } else { 1.0 })
+    stage.layer_end(v)
+
+    // The number prints at the pace of the loop: it is complete when the loop has done its frame.
+    let size: f32 = if dark { 250.0 } else { 268.0 }
+    let base: f32 = if dark { 318.0 } else { 268.0 }
+    let shown = hundredths(ratio.hundredths)
+    let slot = f.bodoni.width(shown, size, -0.03)
+    let hit = bloodshot.flash(t, ns(stop), ns(0.3))
+    let grow = 1.0 + 0.035 * hit
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: MARGIN, anchor_y: base, sx: grow, sy: grow, opacity: ui.clamp01(u * 16.0) * (1.0 - gone) })
+    let figure = if dark { BONE } else { RED }
+    f.bodoni.set(mut v, mut stage, "ratio", shown, MARGIN - 6.0, base, size, -0.03, figure)
+    f.times(mut stage, MARGIN + slot + size * 0.21, base - size * 0.235, size * 0.155, figure)
+    if u < 1.0 { stage.layer_effect(before_edge(stage, mix(MARGIN - 20.0, MARGIN + slot - size * 0.3, u) + base - CY)) }
+    if dark {
+        stage.layer_effect(bloodshot.gpu.LayerEffect.drop_shadow(bloodshot.gpu.DropShadow { radius_px: 46.0, dy_px: 0.0, tint: ui.Color.srgb(13u8, 3u8, 4u8, 0.85) }))
+    }
+    stage.layer_end(v)
+
+    let say = snap(t, from + 0.06, from + 0.56)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 30.0 * (1.0 - say), opacity: bloodshot.smoother(say * 1.5) * (1.0 - gone) })
+    f.sans.set(mut v, mut stage, "by", "Blood through Marrow", MARGIN, 423.0, 24.0, -0.01, if dark { HOT } else { RED })
+    f.sans.set(mut v, mut stage, "loop", "Kotlin loop", 769.0, 423.0, 24.0, -0.01, ink)
+    f.sans.set(mut v, mut stage, "host", host, MARGIN - 3.0, 495.0, 60.0, -0.045, ink)
+    let after = MARGIN + f.sans.width(host, 60.0, -0.045) + 20.0
+    f.sans.set(mut v, mut stage, "than", "as fast as", after, 470.0, 24.0, -0.015, ink)
+    f.sans.set(mut v, mut stage, "than2", "the Kotlin loop", after, 495.0, 24.0, -0.015, ink)
+    let notes: [str; 2] = ["Apple M4 Pro", "Median of 11 runs"]
+    for k in 0..2 {
+        f.mono.set(mut v, mut stage, "note$k", notes[k], W - MARGIN - f.mono.width(notes[k], 18.0, 0.0), 470.0 + 25.0 * k.to_f32(), 18.0, 0.0, ink)
+    }
+    stage.layer_end(v)
+}
+
+/// A multiplication sign with the contrast of the figures beside it: one thick arm, one thin.
+priv fn Film.times(f: Film, mut stage: bloodshot.Stage, x: f32, y: f32, r: f32, ink: ui.Color) {
+    let _ = f.sans.drop
+    let arms: [(f32, f32); 2] = [(1.0, 0.24), (-1.0, 0.075)]
+    for k in 0..2 {
+        let (way, thick) = arms[k]
+        let n = r * thick
+        let pts: [ui.canvas.Pt; 4] = [
+            ui.canvas.Pt.new(x - r - n * way, y - r * way + n), ui.canvas.Pt.new(x - r + n * way, y - r * way - n)
+            ui.canvas.Pt.new(x + r + n * way, y + r * way - n), ui.canvas.Pt.new(x + r - n * way, y + r * way + n)
+        ]
+        stage.fill_polygon(pts, ink, 1.0)
+    }
+}
+
+// 19 to 24.5 s. Two channels, one buffer.
+
+/// The score crosses from stereo to Marrow's own mono output between these two instants.
+priv const MERGE_FROM: f32 = 21.9
+priv const MERGE_TO: f32 = 22.4
+priv const WAVE_Y: f32 = 246.0
+
+/// When the silk reaches full speed.
+priv const FLOW_FULL: f32 = 20.4
+
+/// The clock of the flow in seconds: slow while the silk opens, then the film clock.
+priv fn flow_at(now: f32) -> f32 {
+    let s = std.num.max<f32>(FLOW_FULL - now, 0.0)
+    now + 0.32 * s * s
+}
+
+priv fn Film.mono(f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let now = bloodshot.secs(t)
+    stage.plate_ground_full(VOID)
+    let gather = leave(t, 23.42, 23.98)
+    let open = snap(t, 19.0, 19.9)
+    let quiet = 1.0 - bloodshot.smoother(gather)
+    f.relief(mut stage, FRAME, Relief { x: 8.2, y: 5.4, zoom: 0.0088, drift: 6.0 + 0.1 * now, gain: 0.45 }, true, 0.0)
+
+    // The average leaves the mark and travels right with the flow.
+    let front = mix(440.0, 1130.0, line_at(t, MERGE_FROM, MERGE_TO))
+    let p = bloodshot.gpu.CustomParams.zero().vec4(0, 410.0, 550.0, 58.0 * open, 66.0 * open).vec4(4, front, quiet, gather, 0.0)
+    stage.shader(ui.Rect.new(0.0, WAVE_Y - 135.0, W, 270.0), f.wave.stamp(p), flow_at(now) * 0.62, 1.0)
+
+    let out = bloodshot.smoother(gather * 1.5)
+    let size: f32 = 92.0
+    let x = MARGIN - 3.0
+    let words: [str; 2] = ["Stereo in,", "mono out."]
+    for k in 0..2 {
+        let u = snap(t, 19.46 + 0.5 * k.to_f32(), 19.98 + 0.5 * k.to_f32())
+        if u > 0.0 {
+            stage.layer_begin(v, bloodshot.gpu.LayerTransform { tx: 60.0 * (1.0 - u), opacity: bloodshot.smoother(u * 1.6) * (1.0 - out) })
+            f.italic.set(mut v, mut stage, "io$k", words[k], x, 98.0, size, 0.0, if k == 0 { BONE } else { HOT })
+            stage.layer_end(v)
+        }
+        x += f.italic.width(words[k], size, 0.0) + 26.0
+    }
+
+    let hit = glide(t, 20.44, 20.90)
+    let big: f32 = 156.0
+    let ratio = hundredths(MONO_NATIVE.hundredths)
+    let slot = f.bodoni.width(ratio, big, -0.03)
+    if hit > 0.0 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_y: 488.0, sy: mix(0.03, 1.0, hit), opacity: ui.clamp01(hit * 3.0) * (1.0 - out) })
+        f.bodoni.set(mut v, mut stage, "mono_ratio", ratio, MARGIN - 4.0, 488.0, big, -0.03, HOT)
+        f.times(mut stage, MARGIN + slot + big * 0.21, 488.0 - big * 0.235, big * 0.155, HOT)
+        stage.layer_end(v)
+    }
+    let column = MARGIN + slot + big * 0.44 + 18.0
+    let say = snap(t, 20.60, 21.06)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 26.0 * (1.0 - say), opacity: bloodshot.smoother(say * 1.6) * (1.0 - out) })
+    f.sans.set(mut v, mut stage, "mono_host", "Kotlin/Native", column - 2.0, 416.0, 44.0, -0.04, BONE)
+    f.sans.set(mut v, mut stage, "mono_than", "as fast as the Kotlin loop", column, 447.0, 22.0, -0.01, BONE)
+    stage.layer_end(v)
+    let but = snap(t, 20.98, 21.44)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 26.0 * (1.0 - but), opacity: bloodshot.smoother(but * 1.6) * (1.0 - out) })
+    let winner = "JVM · Kotlin ${hundredths(MONO_JVM_KOTLIN.hundredths)}"
+    f.sans.set(mut v, mut stage, "mono_jvm", "$winner×", column, 489.0, 25.0, -0.01, BONE)
+    // The face table has no advance for the sign, which is 0.6 em wide.
+    f.sans.set(mut v, mut stage, "mono_jvm_than", "as fast", column + f.sans.width(winner, 25.0, -0.01) + 0.86 * 25.0, 489.0, 25.0, -0.01, BONE)
+    let notes: [str; 3] = ["60 s at 48 kHz", "Apple M4 Pro", "Median of 11 runs"]
+    for k in 0..3 {
+        f.mono.set(mut v, mut stage, "mono_note$k", notes[k], W - MARGIN - f.mono.width(notes[k], 17.0, 0.0), 408.0 + 24.0 * k.to_f32(), 17.0, 0.0, BONE)
+    }
+    stage.layer_end(v)
+
+    // Two channels enter the left half. After the merge one leaves the right half.
+    let grow = snap(t, 21.38, 21.9)
+    let struck = bloodshot.flash(t, ns(MERGE_FROM), ns(0.45))
+    let burst = leave(t, 23.98, 24.5)
+    let side = 176.0 * mix(1.0, 0.80, bloodshot.smoother(gather)) + 2352.0 * burst
+    if grow > 0.0 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+        f.mark(mut stage, Mark {
+            y: mix(WAVE_Y, CY, bloodshot.smoother(gather)), side, grown: grow, cut: CUT * (1.0 - burst)
+            core: 176.0 * CORE * (grow + 0.20 * struck) * mix(1.0, 1.1, gather) + 46.0 * burst
+        }, now)
+        stage.layer_end(v)
+    }
+}
+
+// 24.5 to 30 s. The name and where to find it.
+
+priv fn Film.close(f: Film, t: u64, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let now = bloodshot.secs(t)
+    stage.plate_ground_full(PAPER)
+    let land = whip(t, 24.5, 25.02)
+    let word = move_at(t, 24.96, 25.46, bloodshot.Ease.QuadOut)
+    // The halves part before the last hit and close on it.
+    let last = ns(27.0)
+    let hit = bloodshot.flash(t, ns(25.0), ns(0.4)) + bloodshot.flash(t, last, ns(0.6))
+    let part = if t < last { whip(t, 26.62, 26.88) * (1.0 - leave(t, 26.88, 27.0)) } else { 0.0 }
+    let side = mix(2528.0, 236.0, land)
+    let x = mix(CX, MARGIN + 118.0, land)
+    let y = mix(CY, 170.0, land)
+    if word > 0.0 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: ui.clamp01(word * 8.0) })
+        stage.bleed_begin(v)
+        f.sans.set(mut v, mut stage, "marrow", "Marrow", 306.0, 231.0, 176.0, -0.045, INK)
+        stage.bleed_end(v)
+        if word < 1.0 { stage.layer_effect(before_edge(stage, mix(258.0, 760.0, word))) }
+        stage.layer_end(v)
+    }
+    let lines: [str; 2] = ["Developer preview", "marrow.staticvar.dev"]
+    for k in 0..2 {
+        let from = 25.94 + 0.5 * k.to_f32()
+        let u = snap(t, from, from + 0.5)
+        if u <= 0.0 { continue }
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 34.0 * (1.0 - u), opacity: ui.clamp01(u * 1.25) })
+        if k == 0 { f.sans.set(mut v, mut stage, "stage", lines[0], MARGIN - 1.0, 390.0, 46.0, -0.03, RED) }
+        else { f.sans.set(mut v, mut stage, "site", lines[1], MARGIN - 4.0, 478.0, 89.0, -0.045, INK) }
+        stage.layer_end(v)
+    }
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    f.mark(mut stage, Mark { x, y, side, apart: 15.0 * part, cut: CUT * ui.clamp01(land * 1.4), core: mix(88.0, 236.0 * CORE, land) * (1.0 + 0.08 * hit), stretch: 1.0 + 0.12 * hit }, now)
+    stage.layer_end(v)
+}
+
+// ── Grade and edit ────────────────────────────────────────────────────────────────────────────
+
+/// Ink on stock: tooth and grain, no glow.
+priv fn on_paper() -> bloodshot.gpu.CinemaGrade {
+    bloodshot.gpu.CinemaGrade { grain: 0.022, vignette: 0.05, print_tooth: 0.55 }
+}
+
+/// Blood scenes: a red halation around hot ink and coarse grain in the dark.
+priv fn on_night() -> bloodshot.gpu.CinemaGrade {
+    bloodshot.gpu.CinemaGrade {
+        bloom_threshold: 0.60, bloom_radius_px: 34.0, bloom_intensity: 0.13, halation_intensity: 0.20
+        ca_px: 0.5, vignette: 0.30, grain: 0.034, print_tooth: 0.35
+    }
+}
+
+/// The instants at which one drawing replaces another.
+priv const CUTS: [f32; 9] = [2.0, 4.0, 7.0, 10.5, 13.0, 14.5, 16.5, 19.0, 24.5]
+
+impl bloodshot.Painter for Film {
+    fn draw(f: Film, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let shot: u64 = 0
+        while shot < CUTS.len && t >= ns(CUTS[shot]) { shot += 1 }
+        let night = shot == 0 || (shot == 3 && t < ns(9.2)) || shot == 7 || shot == 8
+        let grade = if night { on_night() } else { on_paper() }
+        stage.set_cinema_grade(grade.with_grain_frame(sample.frame, 0))
+        v.stack("root", ui.Box { style: v.style(ui.Style { bg: .Some(if night { VOID } else if shot == 4 { INK } else { PAPER }) }), w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            match shot {
+                0 => f.write(t, mut stage, mut v)
+                1 => f.call(t, mut stage, mut v)
+                2 => f.lock(t, mut stage, mut v)
+                3 => f.source(t, mut stage, mut v)
+                4 => f.pixels(t, mut stage, mut v)
+                5 => f.count(t, mut stage, mut v)
+                6 => f.race(t, mut stage, mut v, 14.5, GRAY_JVM, 1, "JVM")
+                7 => f.race(t, mut stage, mut v, 16.5, GRAY_NATIVE, 3, "Kotlin/Native")
+                8 => f.mono(t, mut stage, mut v)
+                _ => f.close(t, mut stage, mut v)
+            }
+        }
+    }
+}
+
+priv fn kernel(mut bank: bloodshot.gpu.ShaderTable, entry: str, msl: str) -> bloodshot.gpu.ShaderId fails { bloodshot.Error } {
+    bank.add(bloodshot.gpu.CustomShaderSpec { id: 0u32, name: entry.clone(), entry: entry.clone(), msl: msl.clone() })?
+}
+
+pub fn marrow_scene() -> bloodshot.Scene<Film> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let bank = bloodshot.gpu.ShaderTable {}
+    let film = Film {
+        bodoni: voice(BODONI, "BodoniSvtyTwoITCTT-Bold", 40u8)?
+        italic: voice(BODONI, "BodoniSvtyTwoITCTT-BookIta", 41u8)?
+        sans: voice(HELVETICA, "HelveticaNeue-Bold", 42u8)?
+        mono: voice(MENLO, "Menlo-Bold", 43u8)?
+        art: kernel(mut bank, "marrow_art", ART_MSL)?
+        mark: kernel(mut bank, "marrow_mark", MARK_MSL)?
+        bleed: kernel(mut bank, "marrow_bleed", BLEED_MSL)?
+        wave: kernel(mut bank, "marrow_wave", WAVE_MSL)?
+    }
+    let beats: [(f32, str); 10] = [
+        (0.0, "Write"), (2.0, "Call"), (4.0, "Lock"), (7.0, "Source"), (10.5, "Pixels")
+        (13.0, "Frame"), (14.5, "JVM"), (16.5, "Native"), (19.0, "Mono"), (24.5, "Close")
+    ]
+    let seq = bloodshot.Seq.new()
+    let cuts: Vec<u64> = []
+    for k in 0..beats.len {
+        seq.seek(ns(beats[k].0))
+        let _ = seq.beat(beats[k].1)
+        if k > 0 { cuts.push(ns(beats[k].0)) }
+    }
+    seq.seek(ns(30.0))
+    bloodshot.Scene<Film> {
+        title: "Marrow", duration_ns: ns(30.0), tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(16u8), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: move film, shaders: move bank, auto_glide: true, audio: [], cuts: move cuts
+        fonts: [
+            bloodshot.FontSpec { slot: 40u8, spec: "BodoniSvtyTwoITCTT-Bold" }
+            bloodshot.FontSpec { slot: 41u8, spec: "BodoniSvtyTwoITCTT-BookIta" }
+            bloodshot.FontSpec { slot: 42u8, spec: "HelveticaNeue-Bold" }
+            bloodshot.FontSpec { slot: 43u8, spec: "Menlo-Bold" }
+        ]
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(marrow_scene()?) } catch {
+            e => { std.sys.Stdio.eprintln("Marrow: ${e.detail}"); 1u8 }
+        }
+    }
+}
