@@ -149,9 +149,11 @@ main > section { padding: clamp(5rem, 10vw, 10rem) var(--side) 0; }
 .pane + .pane { padding-left: clamp(1.25rem, 2.5vw, 3rem); }
 .pane.ink { padding-right: clamp(1.25rem, 2.5vw, 3rem); color: #f4f5f5; background: var(--ink); }
 .pane.white { background: #fff; }
-.pane > a { display: inline-block; margin: .3rem 0 1.4rem; font-size: 1rem; }
+.pane .code { margin-top: 1rem; background: none; }
+.pane .code :is(h4, pre) { padding-inline: 0; }
+.pane.ink .copy:hover { color: var(--ink); background: #fff; }
 .pane.ink :focus-visible { outline-color: #fff; }
-.joint { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem clamp(2rem, 5vw, 6rem); align-items: center; padding-top: 2rem; }
+.joint { padding-top: 2rem; }
 
 .setup { display: grid; grid-template-columns: var(--inner-seam) minmax(0, 1fr); align-items: start; }
 .intro { position: sticky; top: 2rem; display: grid; gap: 1.2rem; padding-right: clamp(2rem, 4vw, 5rem); }
@@ -235,7 +237,7 @@ footer { display: grid; grid-template-columns: var(--inner-seam) 1fr 1.4fr; gap:
 footer :focus-visible { outline-color: #fff; }
 
 @media (max-width: 1000px) {
-  .split, .joint, .setup { grid-template-columns: minmax(0, 1fr); }
+  .split, .setup { grid-template-columns: minmax(0, 1fr); }
   .pane.ink, .pane.white { padding-inline: var(--side); }
   .intro { position: static; padding: 0 0 3rem; }
   .js .measure { grid-template-columns: minmax(0, 1fr); }

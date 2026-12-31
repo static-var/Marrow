@@ -38,7 +38,7 @@
   <nav aria-label="Main">
     <a class="name" href="#top">Marrow</a>
     <div>
-      <a href="#setup">Setup</a>
+      <a href="/docs/">Docs</a>
       <a href="#targets">Targets</a>
       <a href="#benchmark">Benchmark</a>
       <a href="https://github.com/static-var/Marrow">GitHub</a>
@@ -87,8 +87,14 @@
   <div class="split">
     <div class="pane ink">
       <h3>Blood</h3>
-      <a href="https://github.com/static-var/Marrow/blob/main/native/filter.blood">native/filter.blood</a>
-<pre tabindex="0" aria-label="Blood code"><code>@export("<mark>marrow_grayscale</mark>")
+      <div class="code"><h4>blood/package.blood</h4><pre tabindex="0" aria-label="blood/package.blood"><code data-copy="package.blood">Package {
+    name: "marrow"
+    ffi: Ffi { symbols: ["marrow_*"] }
+}
+</code></pre></div>
+      <div class="code"><h4>blood/filter.blood</h4><pre tabindex="0" aria-label="blood/filter.blood"><code data-copy="filter.blood">namespace marrow
+
+@export("<mark>marrow_grayscale</mark>")
 pub fn grayscale(rgb: [u8], mut gray: [u8]) {
     let pixels = rgb[0..gray.len() * 3]
     for i in 0..gray.len() {
@@ -98,28 +104,30 @@ pub fn grayscale(rgb: [u8], mut gray: [u8]) {
         let b = pixels[j + 2].to_u32()
         gray[i] = ((77 * r + 150 * g + 29 * b + 128) / 256).to_u8()
     }
-}</code></pre>
+}
+</code></pre></div>
     </div>
     <div class="pane white">
       <h3>Kotlin</h3>
-      <a href="https://github.com/static-var/Marrow/blob/main/src/commonMain/kotlin/Marrow.kt">src/commonMain/kotlin/Marrow.kt</a>
-<pre tabindex="0" aria-label="Kotlin code"><code>fun grayscale(rgb: ByteArray, gray: ByteArray, offset: Int = 0) {
-    require(rgb !== gray) { "Use separate input and output arrays" }
-    require(offset in 0..rgb.size &amp;&amp; gray.size &lt;= (rgb.size - offset) / 3) {
-        "Not enough RGB data for the requested pixels"
-    }
-    if (gray.isNotEmpty()) <mark>Bindings.grayscale</mark>(rgb, offset, gray)
-}</code></pre>
-    </div>
-  </div>
-  <div class="joint">
-    <p>Marrow finds the export and generates <code>Bindings.grayscale</code>. You write no JNI or cinterop code. The <code>function</code> line is optional. It adds the <code>offset</code> argument, so Blood can start partway into the <code>rgb</code> array.</p>
-<pre tabindex="0" aria-label="Optional Gradle setting"><code>marrow {
+      <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" aria-label="The marrow block in build.gradle.kts"><code data-copy="marrow block">marrow {
     library = "marrow"
     kotlinPackage = "dev.staticvar.marrow"
-    source = layout.projectDirectory.dir("native")
-    function("<mark>marrow_grayscale</mark>") { offset("rgb") }
-}</code></pre>
+}
+</code></pre></div>
+      <div class="code"><h4>src/commonMain/kotlin/Filter.kt</h4><pre tabindex="0" aria-label="src/commonMain/kotlin/Filter.kt"><code data-copy="Filter.kt">package dev.staticvar.marrow
+
+fun grayscale(rgb: ByteArray): ByteArray {
+    val gray = ByteArray(rgb.size / 3)
+    <mark>Bindings.grayscale</mark>(rgb, gray)
+    return gray
+}
+</code></pre></div>
+    </div>
+  </div>
+  <div class="joint columns">
+    <p><strong><code>@export</code> makes a function available to Kotlin.</strong> Marrow finds every export when you build. You do not list the functions in Gradle, and you write no JNI or cinterop code.</p>
+    <p><strong>The exported symbol sets the Kotlin name.</strong> Marrow removes the library name and uses lower camel case, so <code>marrow_grayscale</code> becomes <code>Bindings.grayscale</code>. <a href="/docs/#naming">See how the names map</a></p>
+    <p><strong><code>Bindings</code> is <code>internal</code>.</strong> Other modules call your own public functions, such as the one in <code>Filter.kt</code>. To pass only part of an array, <a href="/docs/#offsets">use an offset</a>.</p>
   </div>
 </section>
 
@@ -129,34 +137,20 @@ pub fn grayscale(rgb: [u8], mut gray: [u8]) {
     <p>This version is a developer preview. You need an Apple silicon Mac with macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your own copy of Blood.</p>
     <p>Gradle downloads the plugin from the <a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a>. Your dependency repositories must include <code>mavenCentral()</code>.</p>
     <div class="code plugin"><pre tabindex="0" aria-label="Plugin line"><code data-copy="plugin line">id("dev.staticvar.marrow") version <span class="nowrap">"0.0.28-0.2.1"</span></code></pre></div>
-    <p><a href="https://github.com/static-var/Marrow#add-marrow-to-your-project">Read the full setup guide</a><br><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change names, use text, or exclude exports</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-manual-bindings">Upgrade from manual bindings</a></p>
+    <p><a href="/docs/#quickstart">Follow the quick start</a><br><a href="/docs/#troubleshooting">Fix a build problem</a><br><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change names, use text, or exclude exports</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-manual-bindings">Upgrade from manual bindings</a></p>
   </div>
   <ol>
     <li>
-      <h3>Create a Blood package</h3>
-      <p>Add these two files to your Kotlin module.</p>
-      <div class="code"><h4>blood/package.blood</h4><pre tabindex="0" aria-label="blood/package.blood"><code data-copy="package.blood">Package {
-    name: "starter"
-    ffi: Ffi { symbols: ["starter_*"] }
-}
-</code></pre></div>
-      <div class="code"><h4>blood/temperature.blood</h4><pre tabindex="0" aria-label="blood/temperature.blood"><code data-copy="temperature.blood">namespace starter
-
-@export("starter_celsius_to_fahrenheit")
-pub fn celsius_to_fahrenheit(celsius: f64) -> f64 { celsius * 9.0 / 5.0 + 32.0 }
-</code></pre></div>
-    </li>
-    <li>
-      <h3>Name your library and Kotlin package</h3>
-      <p>Marrow binds every function that your package exports. The symbol <code>starter_celsius_to_fahrenheit</code> becomes <code>celsiusToFahrenheit</code>. When you add, change, or remove a supported export, you do not need to edit this file.</p>
+      <h3>Apply the plugin and choose your targets</h3>
+      <p>This is the full build file for the grayscale example.</p>
       <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" aria-label="build.gradle.kts"><code data-copy="build.gradle.kts">plugins {
     kotlin("multiplatform") version "2.5.0"
     id("dev.staticvar.marrow") version "0.0.28-0.2.1"
 }
 
 marrow {
-    library = "starter"
-    kotlinPackage = "com.example.starter"
+    library = "marrow"
+    kotlinPackage = "dev.staticvar.marrow"
 }
 
 kotlin {
@@ -166,12 +160,16 @@ kotlin {
 </code></pre></div>
     </li>
     <li>
-      <h3>Call it from common code</h3>
-      <p><code>Bindings</code> is <code>internal</code>. Your own public functions define the API that other modules see.</p>
-      <div class="code"><h4>src/commonMain/kotlin/Temperature.kt</h4><pre tabindex="0" aria-label="src/commonMain/kotlin/Temperature.kt"><code data-copy="Temperature.kt">package com.example.starter
-
-fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(celsius)
-</code></pre></div>
+      <h3>Put the Blood files in your module</h3>
+      <p>Marrow looks for <code>package.blood</code> in the <code>blood</code> directory. You can choose the names of the other <code>.blood</code> files. The <code>library</code> value must match the <code>name</code> in <code>package.blood</code>.</p>
+      <div class="code"><pre tabindex="0" aria-label="Files in the module"><code>your-module/
+├── build.gradle.kts
+├── blood/
+│   ├── package.blood
+│   └── filter.blood
+└── src/commonMain/kotlin/
+    └── Filter.kt</code></pre></div>
+      <p><a href="/docs/#files">See what each file does</a></p>
     </li>
   </ol>
 </section>
@@ -296,7 +294,7 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
   <div class="examples">
     <h2>Try a working example</h2>
     <ul>
-      <li><a href="https://github.com/static-var/Marrow/tree/main/samples/starter">Starter</a><p>The code from the setup steps, with one shared test. It downloads the plugin from the Gradle Plugin Portal. <a href="https://github.com/static-var/Marrow#run-the-starter">See how to run it</a></p></li>
+      <li><a href="https://github.com/static-var/Marrow/tree/main/samples/starter">Starter</a><p>One Blood function, its Kotlin wrapper, and one shared test. It downloads the plugin from the Gradle Plugin Portal. <a href="https://github.com/static-var/Marrow#run-the-starter">See how to run it</a></p></li>
       <li><a href="https://github.com/static-var/Marrow/tree/main/samples/words">Words</a><p>Passes a Kotlin string to Blood to count its words and remove extra spaces. It builds for every target in the table.</p></li>
       <li><a href="https://github.com/static-var/Marrow/blob/main/native/filter.blood">Grayscale filter</a><p>Reads and writes byte arrays. The benchmark measures this function.</p></li>
     </ul>
@@ -307,7 +305,7 @@ fun celsiusToFahrenheit(celsius: Double): Double = Bindings.celsiusToFahrenheit(
 
 <footer>
   <p class="name">Marrow</p>
-  <p><a href="https://github.com/static-var/Marrow">Marrow on GitHub</a><br><a href="https://github.com/anomalyco/blood">Blood on GitHub</a><br><a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a></p>
+  <p><a href="/docs/">Marrow docs</a><br><a href="https://github.com/static-var/Marrow">Marrow on GitHub</a><br><a href="https://github.com/anomalyco/blood">Blood on GitHub</a><br><a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a></p>
   <p>Marrow has the <a href="https://github.com/static-var/Marrow/blob/main/LICENSE">MIT license</a>.<br>The Public Sans font has the <a href="OFL.txt">SIL Open Font License</a>.</p>
 </footer>
 <p class="unseen" id="status" role="status"></p>
