@@ -66,7 +66,7 @@ class GeneratedBindingsTest {
 
     @Test fun handlesFailuresThatTheJvmAndBloodRarelyReport() {
         prepare(probe, File(resource("probe").toURI()))
-        for (name in listOf("allocation_failure", "memory_release", "trap_message")) {
+        for (name in listOf("allocation_failure", "memory_release", "mixed_access", "trap_message")) {
             assertEquals("ok\n", runHarness(name, probe, "$lib/libprobe_blood.dylib", "-Wl,-rpath,$lib"))
         }
     }
