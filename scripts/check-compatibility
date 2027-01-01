@@ -181,7 +181,6 @@ def web(run):
 
 
 def types(run):
-    """Runs the scalar, slice and text tests of the plugin in a new project that applies the published plugin."""
     project = create_types_project(run)
     path = project.relative_to(ROOT)
     tests = {
@@ -376,7 +375,7 @@ def create_types_project(run):
         file.write_text(text)
     sources = project / "src/commonTest/kotlin"
     sources.mkdir(parents=True)
-    for name in ("ProbeTest", "NaNBitsTest", "SliceTest", "TextTest"):
+    for name in ("ProbeTest", "NaNBitsTest", "ScopedMemoryTest", "SliceTest", "TextTest"):
         shutil.copy(RESOURCES / f"smoke/src/commonTest/kotlin/{name}.kt", sources)
     return project
 
