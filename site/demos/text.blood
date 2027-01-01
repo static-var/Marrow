@@ -1,0 +1,99 @@
+/// The words sample behind a text field.
+namespace demos.text
+
+pub fn draw(text: str, live: bool, mut v: web.View<demos.Edit>) {
+    v.cls("div", "field") { v =>
+        demos.draw_label(mut v, "words", "Type a sentence")
+        v.el("input", id: "words", disabled: !live) { v =>
+            v.attr("type", "text")
+            v.attr("autocomplete", "off")
+            v.attr("spellcheck", "false")
+            v.attr("maxlength", "80")
+            v.value(text)
+            v.on(web.INPUT) { ev => .Some(demos.Edit { value: ev.value.clone() }) }
+        }
+    }
+    v.div(id: "bytes", class: "bytes", decorative: true) { v => draw_blocks(text, mut v) }
+    v.dl(class: "results") { v =>
+        let count = words.count(text)
+        v.div { v =>
+            draw_call(mut v, "Words.count(text)")
+            v.dd(id: "words-count") { v => v.text("$count") }
+        }
+        v.div { v =>
+            draw_call(mut v, "Words.average(text)")
+            if count > 0 {
+                v.dd(id: "words-average") { v => v.text("${words.average(text)}") }
+            } else {
+                v.dd(id: "words-average", class: "threw") { v =>
+                    v.text("It throws, because there are no words. This page skips the call, as a trap would stop its Blood code. ")
+                    v.link("#traps") { v => v.text("See how errors arrive") }
+                }
+            }
+        }
+        v.div(class: "wide") { v =>
+            draw_call(mut v, "Words.tidy(text)")
+            v.dd(id: "words-tidy") { v =>
+                let tidied = tidy(text)
+                v.text(if tidied.is_empty() { "An empty String" } else { tidied })
+            }
+        }
+    }
+}
+
+priv fn draw_call(mut v: web.View<demos.Edit>, code: str) {
+    v.tag("dt") { v => v.cls_text("code", "", code) }
+}
+
+/// `words.tidy` with an array as large as the text, as Marrow calls it for `textTransform()`.
+priv fn tidy(text: str) -> str {
+    let out = Vec.filled<u8>(text.len(), 0)
+    let size = words.tidy(text, mut out)
+    std.text.from_utf8_lossy(out.view_of()[0..size])
+}
+
+/// A red block for each word and a pale one for each space, with the bytes of every character.
+priv fn draw_blocks(text: str, mut v: web.View<demos.Edit>) {
+    let start = 0u64
+    while start < text.len() {
+        let end = block_end(text, start)
+        v.cls("span", if is_word(text[start..end]) { "word" } else { "space" }) { v =>
+            let at = start
+            while at < end {
+                let next = letter_end(text, at)
+                let letter = text[at..next]
+                v.cls("span", "char") { v =>
+                    v.cls_text("b", "", if is_word(letter) { letter } else { "" })
+                    v.cls_text("i", "", hex(letter))
+                }
+                at = next
+            }
+        }
+        start = end
+    }
+}
+
+/// `words.count` finds no word in a space, so it also decides where a word ends.
+priv fn is_word(part: str) -> bool { words.count(part) > 0 }
+
+priv fn block_end(text: str, start: u64) -> u64 {
+    let end = letter_end(text, start)
+    if !is_word(text[start..end]) { return end }
+    while end < text.len() && is_word(text[end..letter_end(text, end)]) { end = letter_end(text, end) }
+    end
+}
+
+priv fn letter_end(text: str, start: u64) -> u64 { start + std.text.decode_char(text, start).len }
+
+/// The bytes of `letter`, such as `C3 A9`.
+priv fn hex(letter: str) -> str {
+    let digits = "0123456789ABCDEF"
+    let text = ""
+    for i in 0..letter.len() {
+        let byte = letter.byte(i).to_u64()
+        if i > 0 { text.push(" ") }
+        text.push(digits[byte / 16..byte / 16 + 1])
+        text.push(digits[byte % 16..byte % 16 + 1])
+    }
+    text
+}

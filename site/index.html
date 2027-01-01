@@ -3,311 +3,574 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Marrow: call Blood from Kotlin Multiplatform</title>
-<meta name="description" content="Marrow is a Gradle plugin. It compiles your Blood package, generates the Kotlin bindings, and links the native code.">
+<title>Marrow: call Blood code from Kotlin Multiplatform</title>
+<meta name="description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for seven targets and generates the Kotlin object that calls it.">
 <link rel="canonical" href="https://marrow.staticvar.dev/">
 <meta property="og:site_name" content="Marrow">
 <meta property="og:locale" content="en_US">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://marrow.staticvar.dev/">
-<meta property="og:title" content="Call Blood from Kotlin Multiplatform">
-<meta property="og:description" content="Marrow is a Gradle plugin. It compiles your Blood package, generates the Kotlin bindings, and links the native code.">
-<meta property="og:image" content="https://marrow.staticvar.dev/share.png">
-<meta property="og:image:secure_url" content="https://marrow.staticvar.dev/share.png">
+<meta property="og:title" content="Marrow: call Blood code from Kotlin Multiplatform">
+<meta property="og:description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for seven targets and generates the Kotlin object that calls it.">
+<meta property="og:image" content="https://marrow.staticvar.dev/img/marrow-home.png">
+<meta property="og:image:secure_url" content="https://marrow.staticvar.dev/img/marrow-home.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Marrow mark, a red and gray block with a black circle, next to the words: Marrow. Call Blood from Kotlin Multiplatform.">
+<meta property="og:image:alt" content="Marrow share card with the words: Call Blood code from Kotlin.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Call Blood from Kotlin Multiplatform">
-<meta name="twitter:description" content="Marrow is a Gradle plugin. It compiles your Blood package, generates the Kotlin bindings, and links the native code.">
-<meta name="twitter:image" content="https://marrow.staticvar.dev/share.png">
-<meta name="twitter:image:alt" content="The Marrow mark, a red and gray block with a black circle, next to the words: Marrow. Call Blood from Kotlin Multiplatform.">
-<meta name="theme-color" content="#f1f3f2">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="font.css">
-<link rel="stylesheet" href="site.css">
-<script>document.documentElement.classList.add('js');</script>
-<script src="art.js" defer></script>
-<script src="site.js" defer></script>
+<meta name="twitter:title" content="Marrow: call Blood code from Kotlin Multiplatform">
+<meta name="twitter:description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for seven targets and generates the Kotlin object that calls it.">
+<meta name="twitter:image" content="https://marrow.staticvar.dev/img/marrow-home.png">
+<meta name="twitter:image:alt" content="Marrow share card with the words: Call Blood code from Kotlin.">
+<meta name="theme-color" content="#d6d1c9">
+<link rel="icon" href="img/icon.png" type="image/png">
+<link rel="stylesheet" href="fonts/familjen-grotesk.css">
+<link rel="stylesheet" href="css/menu.css">
+<link rel="stylesheet" href="css/site.css">
+<link rel="stylesheet" href="css/bone.css">
+<!-- Loads the text font before the first paint, so no text moves. It also works without its stand-in font. -->
+<script>document.documentElement.classList.add('js'); document.fonts.load('1em "Familjen Grotesk"').catch(() => {})</script>
+<script src="js/menu.js" defer></script>
+<script src="js/blood-web.js" defer></script>
+<link rel="stylesheet" href="bindings/bindings.css">
+<script src="js/site.js" defer></script>
 </head>
-<body id="top">
-<a class="skip" href="#main">Skip to content</a>
+<body>
+<a class="skip" href="#call">Skip to the content</a>
 
-<header class="opening">
-  <nav aria-label="Main">
-    <a class="name" href="#top">Marrow</a>
-    <div>
-      <a href="/docs/">Docs</a>
-      <a href="#targets">Targets</a>
-      <a href="#benchmark">Benchmark</a>
-      <a href="https://github.com/static-var/Marrow">GitHub</a>
-    </div>
+<header class="hero" id="top">
+  <nav class="menu" data-ts-menu aria-label="Main">
+    <a rel="home" href="#top">Marrow</a>
+    <a href="#build">How it works</a>
+    <a href="#targets">Targets</a>
+    <a href="#types">Types</a>
+    <a href="#limits">Limits</a>
+    <a href="docs/index.html">Docs</a>
+    <a href="reference.html">Reference</a>
+    <a data-ts-keep href="https://github.com/static-var/Marrow">GitHub</a>
   </nav>
-  <h1>Call Blood from Kotlin Multiplatform</h1>
-  <p class="action"><a class="button" href="#setup">Add the plugin</a></p>
-  <p class="context">Marrow is a Gradle plugin for your own Blood code. It compiles your package, generates Kotlin bindings for your exported functions, and links the native code. The functions on this page are only examples.</p>
-  <figure>
-    <div class="reveal">
-      <div class="color"><img src="art.webp" width="1920" height="1080" alt="A relief of stacked paper layers. Pale blue and ink layers surround vermilion and bone layers."></div>
-      <div class="gray"><img src="art-gray.webp" width="1920" height="1080" alt="The same relief in grayscale."></div>
-      <span class="tag input">RGB input</span>
-      <span class="tag output">Grayscale output</span>
-      <input class="unseen" id="seam" type="range" min="0" max="100" step="1" value="37.5" aria-label="Position of the line between the RGB input and the grayscale output">
-      <span class="handle" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+  <h1 class="title">Call Blood code <span>from Kotlin</span></h1>
+  <div class="work">
+    <div class="bone" data-bone="hero" role="img" aria-label="A bone cut into seven slices. Every slice has the same red core.">
+      <img class="shadow" src="img/shadow.webp" width="700" height="380" alt="">
+      <span class="slice s0"><img src="img/slice-0.webp" srcset="img/slice-0-small.webp 314w, img/slice-0.webp 628w" sizes="(max-width: 760px) 34vw, 20vw" width="628" height="920" alt=""></span>
+      <span class="slice s1"><img src="img/slice-1.webp" srcset="img/slice-1-small.webp 258w, img/slice-1.webp 516w" sizes="(max-width: 760px) 34vw, 20vw" width="516" height="764" alt=""></span>
+      <span class="slice s2"><img src="img/slice-2.webp" srcset="img/slice-2-small.webp 231w, img/slice-2.webp 462w" sizes="(max-width: 760px) 34vw, 20vw" width="462" height="473" alt=""></span>
+      <span class="slice s3"><img src="img/slice-3.webp" srcset="img/slice-3-small.webp 223w, img/slice-3.webp 446w" sizes="(max-width: 760px) 34vw, 20vw" width="446" height="432" alt=""></span>
+      <span class="slice s4"><img src="img/slice-4.webp" srcset="img/slice-4-small.webp 227w, img/slice-4.webp 454w" sizes="(max-width: 760px) 34vw, 20vw" width="454" height="433" alt=""></span>
+      <span class="slice s5"><img src="img/slice-5.webp" srcset="img/slice-5-small.webp 248w, img/slice-5.webp 495w" sizes="(max-width: 760px) 34vw, 20vw" width="495" height="629" alt=""></span>
+      <span class="slice s6"><img src="img/slice-6.webp" srcset="img/slice-6-small.webp 328w, img/slice-6.webp 657w" sizes="(max-width: 760px) 34vw, 20vw" width="657" height="888" alt=""></span>
     </div>
-    <figcaption><span class="with-js">Drag the line to compare. </span>This is an illustration. JavaScript applies the formula from <a href="https://github.com/static-var/Marrow/blob/main/native/filter.blood">filter.blood</a>. Your browser does not run Blood.</figcaption>
-  </figure>
+  </div>
+  <p class="context">Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for each target and generates the Kotlin object that calls it.</p>
+  <div class="action"><a class="ts-button" href="#setup">Set up Marrow</a></div>
 </header>
 
-<main id="main" tabindex="-1">
-
-<section class="pixels" aria-labelledby="pixels-title">
-  <h2 id="pixels-title">Three bytes in, one byte out</h2>
-  <p class="lead">These 512 pixels come from the picture above. <span class="with-js">Select one to see its values in the formula. You can also use the arrow keys.</span></p>
-  <div class="patches" data-left="1180" data-top="690" data-columns="32" data-rows="16">
-    <input class="unseen" id="pixel" type="range" min="0" max="511" step="1" value="246" aria-label="Selected pixel">
-    <div class="patch color"><img src="pixels.png" width="32" height="16" alt="32 by 16 enlarged pixels in color."></div>
-    <div class="patch gray"><img src="pixels-gray.png" width="32" height="16" alt="The same pixels in gray."></div>
-  </div>
-  <div class="formula">
-    <p>
-      <span class="part"><i id="before" class="swatch"></i>(77 × <b id="red">R</b> +</span>
-      <span class="part">150 × <b id="green">G</b> +</span>
-      <span class="part">29 × <b id="blue">B</b> +</span>
-      <span class="part">128) ÷ 256</span>
-      <span class="part">= <b id="result">gray</b><i id="after" class="swatch"></i></span>
-    </p>
-    <p class="note">The weights for red, green, and blue add up to 256. Adding 128 makes the integer division round to the nearest value. This example is JavaScript.</p>
+<main>
+<section class="call" id="call">
+  <h2>A Blood function becomes a Kotlin function</h2>
+  <p class="lead">Blood is a compiled language. Export a function from your Blood package, and Marrow generates a Kotlin object that shared code can call.</p>
+  <figure class="file blood">
+    <figcaption>temperature.blood</figcaption>
+    <pre tabindex="0"><code>@export("starter_celsius_to_fahrenheit")
+pub fn celsius_to_fahrenheit(
+    celsius: f64,
+) -&gt; f64 {
+    celsius * 9.0 / 5.0 + 32.0
+}</code></pre>
+  </figure>
+  <figure class="file kotlin">
+    <figcaption>Temperature.kt</figcaption>
+    <pre tabindex="0"><code>fun celsiusToFahrenheit(
+    celsius: Double,
+): Double =
+    <b>Starter.celsiusToFahrenheit</b>(celsius)</code></pre>
+  </figure>
+  <!-- temperature: written by demos/build.mjs -->
+  <div data-bw-island="demo" data-bw-props="7e9a0e7fd46f58df0000000000000000" data-bw-build="1" data-bw-src="wasm/demos.wasm" data-bw-boot="manual"><div class="thermometer"><p class="reading in"><output id="celsius-out" for="celsius">37</output> °C</p><div class="tube"><label class="hidden" for="celsius">Temperature in degrees Celsius</label><input id="celsius" disabled type="range" min="-40" max="100" step="1" autocomplete="off" aria-valuetext="37 degrees Celsius is 98.6 degrees Fahrenheit" style="--fill: calc(1.375rem + (100% - 2.75rem) * 77 / 140)" value="37"><div class="ticks" aria-hidden="true"><span style="--at: 0">−40</span><span style="--at: 28.571">0</span><span style="--at: 100">100</span></div></div><p class="reading out"><output id="fahrenheit-out" for="celsius">98.6</output> °F</p></div></div><!-- /temperature -->
+  <div class="note states">
+    <p class="is-live">The code is from the starter sample. Your browser runs it here as WebAssembly. The demos on this page use <a href="https://github.com/anomalyco/blood-web">blood-web</a>, not Marrow.</p>
+    <p class="is-still">The code is from the starter sample. It made this result when the page was built. The slider needs JavaScript and WebAssembly.</p>
+    <p class="is-stopped">The code is from the starter sample. It isn’t running now, so the slider is off. Reload the page to try again.</p>
   </div>
 </section>
 
-<section class="languages" aria-labelledby="code-title">
-  <h2 id="code-title">Write the loop in Blood. Call it from <span class="nowrap">commonMain.</span></h2>
-  <div class="split">
-    <div class="pane ink">
-      <h3>Blood</h3>
-      <div class="code"><h4>blood/package.blood</h4><pre tabindex="0" aria-label="blood/package.blood"><code data-copy="package.blood">Package {
-    name: "marrow"
-    ffi: Ffi { symbols: ["marrow_*"] }
-}
-</code></pre></div>
-      <div class="code"><h4>blood/filter.blood</h4><pre tabindex="0" aria-label="blood/filter.blood"><code data-copy="filter.blood">namespace marrow
+<section class="build" id="build" data-layer="core">
+  <!-- outlines: written by art/render.mjs -->
+  <svg width="0" height="0" aria-hidden="true" focusable="false">
+    <clipPath id="clip-core" clipPathUnits="objectBoundingBox"><path clip-rule="evenodd" d="M0.66 0.517 0.66 0.531 0.659 0.544 0.658 0.557 0.657 0.571 0.654 0.585 0.651 0.598 0.646 0.611 0.639 0.623 0.632 0.636 0.624 0.648 0.618 0.661 0.61 0.673 0.601 0.686 0.591 0.697 0.579 0.707 0.566 0.716 0.553 0.724 0.539 0.731 0.523 0.735 0.508 0.739 0.492 0.74 0.476 0.739 0.461 0.737 0.445 0.736 0.431 0.733 0.416 0.731 0.402 0.727 0.388 0.722 0.374 0.716 0.361 0.71 0.349 0.702 0.337 0.696 0.325 0.688 0.314 0.68 0.303 0.671 0.293 0.662 0.283 0.652 0.276 0.641 0.269 0.629 0.263 0.617 0.258 0.605 0.254 0.592 0.25 0.58 0.246 0.568 0.243 0.556 0.24 0.543 0.239 0.53 0.239 0.517 0.239 0.504 0.24 0.492 0.242 0.479 0.244 0.466 0.248 0.453 0.25 0.44 0.253 0.427 0.257 0.414 0.262 0.4 0.268 0.387 0.276 0.376 0.286 0.366 0.297 0.356 0.308 0.347 0.319 0.337 0.33 0.328 0.343 0.319 0.356 0.312 0.369 0.304 0.384 0.301 0.4 0.299 0.415 0.298 0.43 0.298 0.445 0.299 0.46 0.301 0.475 0.304 0.489 0.307 0.503 0.312 0.517 0.317 0.53 0.323 0.543 0.33 0.555 0.338 0.566 0.346 0.577 0.355 0.587 0.364 0.597 0.373 0.607 0.383 0.616 0.393 0.624 0.404 0.631 0.415 0.638 0.427 0.644 0.439 0.649 0.452 0.653 0.464 0.656 0.477 0.658 0.491 0.659 0.504Z"/></clipPath>
+    <clipPath id="clip-lattice" clipPathUnits="objectBoundingBox"><path clip-rule="evenodd" d="M0.802 0.517 0.805 0.54 0.806 0.562 0.807 0.586 0.806 0.609 0.802 0.632 0.796 0.655 0.79 0.678 0.78 0.701 0.77 0.723 0.757 0.745 0.743 0.765 0.727 0.784 0.709 0.803 0.69 0.82 0.669 0.835 0.647 0.849 0.624 0.861 0.6 0.872 0.575 0.88 0.55 0.888 0.524 0.893 0.498 0.898 0.472 0.9 0.445 0.9 0.419 0.897 0.393 0.893 0.368 0.888 0.343 0.879 0.319 0.87 0.296 0.86 0.274 0.847 0.255 0.831 0.237 0.814 0.219 0.797 0.203 0.78 0.188 0.762 0.172 0.745 0.157 0.727 0.144 0.708 0.133 0.688 0.124 0.668 0.117 0.647 0.11 0.625 0.104 0.604 0.098 0.583 0.094 0.561 0.09 0.539 0.089 0.517 0.088 0.495 0.087 0.472 0.088 0.45 0.09 0.427 0.094 0.404 0.098 0.381 0.106 0.358 0.116 0.336 0.126 0.315 0.138 0.293 0.152 0.273 0.169 0.254 0.187 0.237 0.206 0.22 0.227 0.206 0.249 0.193 0.271 0.182 0.295 0.171 0.319 0.163 0.344 0.156 0.369 0.15 0.394 0.146 0.42 0.144 0.445 0.144 0.471 0.146 0.496 0.15 0.521 0.156 0.545 0.164 0.569 0.172 0.591 0.183 0.613 0.195 0.633 0.208 0.653 0.223 0.67 0.239 0.687 0.256 0.702 0.274 0.716 0.292 0.729 0.311 0.74 0.33 0.751 0.349 0.761 0.369 0.77 0.389 0.779 0.41 0.786 0.431 0.791 0.452 0.796 0.473 0.799 0.495ZM0.66 0.517 0.66 0.531 0.659 0.544 0.658 0.557 0.657 0.571 0.654 0.585 0.651 0.598 0.646 0.611 0.639 0.623 0.632 0.636 0.624 0.648 0.618 0.661 0.61 0.673 0.601 0.686 0.591 0.697 0.579 0.707 0.566 0.716 0.553 0.724 0.539 0.731 0.523 0.735 0.508 0.739 0.492 0.74 0.476 0.739 0.461 0.737 0.445 0.736 0.431 0.733 0.416 0.731 0.402 0.727 0.388 0.722 0.374 0.716 0.361 0.71 0.349 0.702 0.337 0.696 0.325 0.688 0.314 0.68 0.303 0.671 0.293 0.662 0.283 0.652 0.276 0.641 0.269 0.629 0.263 0.617 0.258 0.605 0.254 0.592 0.25 0.58 0.246 0.568 0.243 0.556 0.24 0.543 0.239 0.53 0.239 0.517 0.239 0.504 0.24 0.492 0.242 0.479 0.244 0.466 0.248 0.453 0.25 0.44 0.253 0.427 0.257 0.414 0.262 0.4 0.268 0.387 0.276 0.376 0.286 0.366 0.297 0.356 0.308 0.347 0.319 0.337 0.33 0.328 0.343 0.319 0.356 0.312 0.369 0.304 0.384 0.301 0.4 0.299 0.415 0.298 0.43 0.298 0.445 0.299 0.46 0.301 0.475 0.304 0.489 0.307 0.503 0.312 0.517 0.317 0.53 0.323 0.543 0.33 0.555 0.338 0.566 0.346 0.577 0.355 0.587 0.364 0.597 0.373 0.607 0.383 0.616 0.393 0.624 0.404 0.631 0.415 0.638 0.427 0.644 0.439 0.649 0.452 0.653 0.464 0.656 0.477 0.658 0.491 0.659 0.504Z"/></clipPath>
+    <clipPath id="clip-ring" clipPathUnits="objectBoundingBox"><path clip-rule="evenodd" d="M0 0H1V1H0ZM0.802 0.517 0.805 0.54 0.806 0.562 0.807 0.586 0.806 0.609 0.802 0.632 0.796 0.655 0.79 0.678 0.78 0.701 0.77 0.723 0.757 0.745 0.743 0.765 0.727 0.784 0.709 0.803 0.69 0.82 0.669 0.835 0.647 0.849 0.624 0.861 0.6 0.872 0.575 0.88 0.55 0.888 0.524 0.893 0.498 0.898 0.472 0.9 0.445 0.9 0.419 0.897 0.393 0.893 0.368 0.888 0.343 0.879 0.319 0.87 0.296 0.86 0.274 0.847 0.255 0.831 0.237 0.814 0.219 0.797 0.203 0.78 0.188 0.762 0.172 0.745 0.157 0.727 0.144 0.708 0.133 0.688 0.124 0.668 0.117 0.647 0.11 0.625 0.104 0.604 0.098 0.583 0.094 0.561 0.09 0.539 0.089 0.517 0.088 0.495 0.087 0.472 0.088 0.45 0.09 0.427 0.094 0.404 0.098 0.381 0.106 0.358 0.116 0.336 0.126 0.315 0.138 0.293 0.152 0.273 0.169 0.254 0.187 0.237 0.206 0.22 0.227 0.206 0.249 0.193 0.271 0.182 0.295 0.171 0.319 0.163 0.344 0.156 0.369 0.15 0.394 0.146 0.42 0.144 0.445 0.144 0.471 0.146 0.496 0.15 0.521 0.156 0.545 0.164 0.569 0.172 0.591 0.183 0.613 0.195 0.633 0.208 0.653 0.223 0.67 0.239 0.687 0.256 0.702 0.274 0.716 0.292 0.729 0.311 0.74 0.33 0.751 0.349 0.761 0.369 0.77 0.389 0.779 0.41 0.786 0.431 0.791 0.452 0.796 0.473 0.799 0.495Z"/></clipPath>
+  </svg>
+  <!-- /outlines -->
+  <h2>Marrow builds everything between the two files</h2>
+  <div class="disc" aria-hidden="true">
+    <div>
+      <img src="img/cut.webp" srcset="img/cut-small.webp 720w, img/cut.webp 914w" sizes="(max-width: 760px) 70vw, 40vw" width="914" height="961" alt="" loading="lazy">
+      <img class="core" src="img/cut.webp" srcset="img/cut-small.webp 720w, img/cut.webp 914w" sizes="(max-width: 760px) 70vw, 40vw" width="914" height="961" alt="" loading="lazy">
+      <img class="lattice" src="img/cut.webp" srcset="img/cut-small.webp 720w, img/cut.webp 914w" sizes="(max-width: 760px) 70vw, 40vw" width="914" height="961" alt="" loading="lazy">
+      <img class="ring" src="img/cut.webp" srcset="img/cut-small.webp 720w, img/cut.webp 914w" sizes="(max-width: 760px) 70vw, 40vw" width="914" height="961" alt="" loading="lazy">
+    </div>
+  </div>
+  <ol class="layers">
+    <li data-layer="core">
+      <h3>The Blood library is the core</h3>
+      <p>Blood compiles your package for one target. It also writes a C header that lists every export.</p>
+      <p class="made"><code>buildBloodJvm</code> writes <code>libstarter_blood.dylib</code> and <code>starter.h</code></p>
+    </li>
+    <li data-layer="lattice">
+      <h3>C code connects it to Kotlin</h3>
+      <p>Marrow writes this adapter. It uses JNI on the JVM and Android, and cinterop on Apple and Linux targets.</p>
+      <p class="made"><code>linkJniJvm</code> writes <code>libstarter_jni.dylib</code></p>
+    </li>
+    <li data-layer="ring">
+      <h3>A Kotlin object wraps the C code</h3>
+      <p>Marrow reads the header and writes one object for common code, with an implementation for each platform.</p>
+      <p class="made"><code>generateMarrowBindings</code> writes <code>Starter.kt</code></p>
+    </li>
+    <li data-layer="all">
+      <h3>You decide what other modules see</h3>
+      <p>The generated object is <code>internal</code>. Your own Kotlin function is the public API, so you choose its name and check its arguments.</p>
+      <p class="made">You write <code>Temperature.kt</code></p>
+    </li>
+  </ol>
+</section>
 
-@export("<mark>marrow_grayscale</mark>")
-pub fn grayscale(rgb: [u8], mut gray: [u8]) {
-    let pixels = rgb[0..gray.len() * 3]
-    for i in 0..gray.len() {
-        let j = i * 3
-        let r = pixels[j].to_u32()
-        let g = pixels[j + 1].to_u32()
-        let b = pixels[j + 2].to_u32()
-        gray[i] = ((77 * r + 150 * g + 29 * b + 128) / 256).to_u8()
+<section class="targets" id="targets">
+  <div class="intro">
+    <h2>Every target runs the same Blood code</h2>
+    <p class="lead">Pick a slice to see what the build makes. If two targets export different functions, it stops and prints both declarations.</p>
+  </div>
+  <fieldset class="bone pick" data-bone="pick">
+    <legend class="hidden">Kotlin target</legend>
+    <img class="shadow" src="img/shadow.webp" width="700" height="380" alt="" loading="lazy">
+      <label class="slice s0"><input type="radio" name="target" value="jvm"><img src="img/slice-0.webp" srcset="img/slice-0-small.webp 314w, img/slice-0.webp 628w" sizes="(max-width: 760px) 34vw, 20vw" width="628" height="920" alt="" loading="lazy"><span>JVM</span></label>
+      <label class="slice s1"><input type="radio" name="target" value="macos"><img src="img/slice-1.webp" srcset="img/slice-1-small.webp 258w, img/slice-1.webp 516w" sizes="(max-width: 760px) 34vw, 20vw" width="516" height="764" alt="" loading="lazy"><span>macOS</span></label>
+      <label class="slice s2"><input type="radio" name="target" value="ios-sim"><img src="img/slice-2.webp" srcset="img/slice-2-small.webp 231w, img/slice-2.webp 462w" sizes="(max-width: 760px) 34vw, 20vw" width="462" height="473" alt="" loading="lazy"><span>iOS simulator</span></label>
+      <label class="slice s3"><input type="radio" name="target" value="ios" checked><img src="img/slice-3.webp" srcset="img/slice-3-small.webp 223w, img/slice-3.webp 446w" sizes="(max-width: 760px) 34vw, 20vw" width="446" height="432" alt="" loading="lazy"><span>iOS</span></label>
+      <label class="slice s4"><input type="radio" name="target" value="android"><img src="img/slice-4.webp" srcset="img/slice-4-small.webp 227w, img/slice-4.webp 454w" sizes="(max-width: 760px) 34vw, 20vw" width="454" height="433" alt="" loading="lazy"><span>Android</span></label>
+      <label class="slice s5"><input type="radio" name="target" value="linux-x64"><img src="img/slice-5.webp" srcset="img/slice-5-small.webp 248w, img/slice-5.webp 495w" sizes="(max-width: 760px) 34vw, 20vw" width="495" height="629" alt="" loading="lazy"><span>Linux x64</span></label>
+      <label class="slice s6"><input type="radio" name="target" value="linux-arm64"><img src="img/slice-6.webp" srcset="img/slice-6-small.webp 328w, img/slice-6.webp 657w" sizes="(max-width: 760px) 34vw, 20vw" width="657" height="888" alt="" loading="lazy"><span>Linux ARM64</span></label>
+  </fieldset>
+  <div class="details" aria-live="polite">
+      <dl class="for-jvm">
+        <div><dt>In your build script</dt><dd><code>jvm()</code></dd></div>
+        <div><dt>Blood builds</dt><dd>A dynamic library for <code>macos-arm64</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Two <code>.dylib</code> files in the JAR</dd></div>
+        <div><dt>It runs on</dt><dd>macOS 15 or later, Apple silicon</dd></div>
+        <div><dt>The build also needs</dt><dd>A full JDK, for its JNI headers</dd></div>
+      </dl>
+      <dl class="for-macos">
+        <div><dt>In your build script</dt><dd><code>macosArm64()</code></dd></div>
+        <div><dt>Blood builds</dt><dd>A static library for <code>macos-arm64</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Part of the klib</dd></div>
+        <div><dt>It runs on</dt><dd>macOS 15 or later, Apple silicon</dd></div>
+      </dl>
+      <dl class="for-ios-sim">
+        <div><dt>In your build script</dt><dd><code>iosSimulatorArm64()</code></dd></div>
+        <div><dt>Blood builds</dt><dd>A static library for <code>ios-sim-arm64</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Part of the klib</dd></div>
+        <div><dt>It runs on</dt><dd>iOS 17.4 or later, on Apple silicon</dd></div>
+      </dl>
+      <dl class="for-ios">
+        <div><dt>In your build script</dt><dd><code>iosArm64()</code></dd></div>
+        <div><dt>Blood builds</dt><dd>A static library for <code>ios-arm64</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Part of the klib, then of your framework</dd></div>
+        <div><dt>It runs on</dt><dd>iOS 17.4 or later</dd></div>
+      </dl>
+      <dl class="for-android">
+        <div><dt>In your build script</dt><dd><code>android { }</code></dd></div>
+        <div><dt>Blood builds</dt><dd>A dynamic library for <code>android-arm64</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Two <code>.so</code> files in the AAR, under <code>arm64-v8a</code></dd></div>
+        <div><dt>It runs on</dt><dd>API level 28 or later, 64-bit ARM</dd></div>
+        <div><dt>The build also needs</dt><dd>Android NDK 30.0.16248370, or the one you set</dd></div>
+      </dl>
+      <dl class="for-linux-x64">
+        <div><dt>In your build script</dt><dd><code>linuxX64()</code></dd></div>
+        <div><dt>Blood builds</dt><dd>A static library for <code>linux-x64</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Part of the klib</dd></div>
+        <div><dt>It runs on</dt><dd>Any x86-64 processor</dd></div>
+        <div><dt>The build also needs</dt><dd>The LLVM that Kotlin/Native downloads</dd></div>
+      </dl>
+      <dl class="for-linux-arm64">
+        <div><dt>In your build script</dt><dd><code>linuxArm64()</code></dd></div>
+        <div><dt>Blood builds</dt><dd>A static library for <code>linux-arm64</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Part of the klib</dd></div>
+        <div><dt>It runs on</dt><dd>Any ARMv8 processor</dd></div>
+        <div><dt>The build also needs</dt><dd>The LLVM that Kotlin/Native downloads</dd></div>
+      </dl>
+  </div>
+</section>
+
+<section class="types" id="types">
+  <div class="half blood">
+    <h2>See what Kotlin gets from a real build</h2>
+    <p class="lead">Marrow’s generator runs in Gradle, not on this page. Pick a Blood function to see what a build wrote for it.</p>
+    <fieldset class="choices">
+      <legend class="hidden">Blood function</legend>
+        <label><input type="radio" name="example" value="numbers"><span>Numbers</span></label>
+        <label><input type="radio" name="example" value="arrays" checked><span>Arrays</span></label>
+        <label><input type="radio" name="example" value="text"><span>Text</span></label>
+        <label><input type="radio" name="example" value="unsupported"><span>Unsupported type</span></label>
+    </fieldset>
+    <figure data-path="temperature.blood" class="file blood for-numbers">
+      <figcaption>temperature.blood in the starter sample</figcaption>
+      <button type="button" class="copy" data-copy="file">Copy file</button>
+      <pre><code>namespace starter
+
+@export("starter_celsius_to_fahrenheit")
+pub fn celsius_to_fahrenheit(<wbr>celsius: f64) -&gt; f64 { celsius * 9.0 / 5.0 + 32.0 }</code></pre>
+    </figure>
+    <figure data-path="decoder.blood" class="file blood for-arrays">
+      <figcaption>decoder.blood in the audio sample</figcaption>
+      <button type="button" class="copy" data-copy="file">Copy file</button>
+      <pre><code>namespace audio_decoder
+
+/// Reads little-endian 16-bit PCM until `samples` is full.
+@export("audio_decoder_decode_pcm16") @overflow(wrap)
+pub fn decode_pcm16(pcm: [u8], mut samples: [i16]) {
+    let source = pcm[0..samples.len() * 2]
+    for i in 0..samples.len() {
+        samples[i] = (source[i * 2].to_u16() + source[i * 2 + 1].to_u16() * 256).to_i16()
+    }
+}</code></pre>
+    </figure>
+    <figure data-path="the function tidy" class="file blood for-text">
+      <figcaption>From words.blood, which the words sample builds</figcaption>
+      <button type="button" class="copy" data-copy="file">Copy function</button>
+      <pre><code>/// Writes the words with one space between them to `out`, as much as fits. Returns the whole length.
+@export("words_tidy")
+pub fn tidy(text: [u8], mut out: [u8]) -&gt; u64 {
+    let tidied: Vec&lt;u8&gt; = []
+    for (start, end) in split_words(text) {
+        if tidied.len() &gt; 0 { tidied.push(' ') }
+        tidied.push_bytes(<wbr>text[start..end])
+    }
+    let _ = std.slice.copy_bytes(<wbr>mut out, tidied)
+    tidied.len()
+}</code></pre>
+    </figure>
+    <figure data-path="the function half" class="file blood for-unsupported">
+      <figcaption>From a plugin test that expects this build to stop</figcaption>
+      <button type="button" class="copy" data-copy="file">Copy function</button>
+      <pre><code>@export("probe_half")
+pub fn half(value: f16) -&gt; f16 { value }</code></pre>
+    </figure>
+  </div>
+  <div class="half kotlin">
+    <div id="binding">
+      <div class="result for-numbers">
+        <h3>Marrow generates this in Starter.kt</h3>
+        <pre><code>internal expect object Starter {
+    fun celsiusToFahrenheit(<wbr>celsius: _Double): _Double
+}</code></pre>
+        <p><code>_Double</code> is an import alias for <code>kotlin.Double</code>.</p>
+        <h3>From this line in the C header</h3>
+        <pre class="header"><code>extern double starter_celsius_to_fahrenheit(<wbr>double celsius);</code></pre>
+      </div>
+      <div class="result for-arrays">
+        <h3>Marrow generates this in AudioDecoder.kt</h3>
+        <pre><code>internal expect object AudioDecoder {
+    fun decodePcm16(pcm: _ByteArray, samples: _ShortArray)
+}</code></pre>
+        <p>Blood writes the result into <code>samples</code>, an array that Kotlin passes. <code>_ByteArray</code> is an import alias for <code>kotlin.ByteArray</code>.</p>
+        <h3>From this line in the C header</h3>
+        <pre class="header"><code>extern void audio_decoder_decode_pcm16(<wbr>const uint8_t *pcm_ptr, size_t pcm_len, int16_t *samples_ptr, size_t samples_len);</code></pre>
+      </div>
+      <div class="result for-text">
+        <h3>Marrow generates this in Bindings.kt</h3>
+        <pre><code>internal expect object Bindings {
+    fun average(text: _ByteArray): _ULong
+    fun count(text: _ByteArray): _ULong
+    fun tidy(text: _ByteArray, out: _ByteArray): _ULong
+}</code></pre>
+        <pre><code>internal fun Bindings.tidy(text: _String): _String {
+    val _input = text._encodeToByteArray(<wbr>throwOnInvalidSequence = true)
+    val _output = _ByteArray(_input.size)
+    val _length = this.tidy(_input, _output)
+    _check(_length &lt;= _output.size._toULong()) { "words_tidy returned $_length bytes for an output of ${_output.size}" }
+    return _output._decodeToString(<wbr>endIndex = _length.toInt(), throwOnInvalidSequence = true)
+}</code></pre>
+        <p>The second <code>tidy</code> takes and returns text. <code>_String</code> is an import alias for <code>kotlin.String</code>.</p>
+        <h3>With these settings in the marrow block</h3>
+        <pre><code>objectName = "Bindings"
+function("words_tidy") { textTransform() }</code></pre>
+        <h3>From this line in the C header</h3>
+        <pre class="header"><code>extern uint64_t words_tidy(const uint8_t *text_ptr, size_t text_len, uint8_t *out_ptr, size_t out_len);</code></pre>
+      </div>
+      <div class="result for-unsupported">
+        <h3>The build stops</h3>
+        <pre class="refused"><code>&gt; Marrow cannot bind 'probe':
+    probe_half: Marrow does not support the result 'blood_f16'. Add exclude("probe_half")
+      extern blood_f16 probe_half(blood_f16 value);</code></pre>
+        <p>Exclude the export in the marrow block, or change its type in Blood.</p>
+      </div>
+    </div>
+    <p class="note">Every result is from a build with Marrow 0.3.0 and Blood 0.0.28. The <a href="https://github.com/static-var/Marrow/tree/main/samples">samples are on GitHub</a>. For your own functions, run <code>./gradlew generateMarrowBindings</code> and look in <code>build/marrow</code>.</p>
+  </div>
+  <div class="map">
+    <h3>Blood types in Kotlin</h3>
+    <div class="scroll" tabindex="0" role="region" aria-label="Blood types in Kotlin">
+      <table>
+        <thead><tr><th scope="col">Blood</th><th scope="col">One value</th><th scope="col">A slice of them</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>i8</code></th><td><code>Byte</code></td><td><code>ByteArray</code></td></tr>
+          <tr><th scope="row"><code>i16</code></th><td><code>Short</code></td><td><code>ShortArray</code></td></tr>
+          <tr><th scope="row"><code>i32</code></th><td><code>Int</code></td><td><code>IntArray</code></td></tr>
+          <tr><th scope="row"><code>i64</code></th><td><code>Long</code></td><td><code>LongArray</code></td></tr>
+          <tr><th scope="row"><code>u8</code></th><td><code>UByte</code></td><td><code>ByteArray</code></td></tr>
+          <tr><th scope="row"><code>u16</code></th><td><code>UShort</code></td><td><code>ShortArray</code></td></tr>
+          <tr><th scope="row"><code>u32</code></th><td><code>UInt</code></td><td><code>IntArray</code></td></tr>
+          <tr><th scope="row"><code>u64</code></th><td><code>ULong</code></td><td><code>LongArray</code></td></tr>
+          <tr><th scope="row"><code>f32</code></th><td><code>Float</code></td><td><code>FloatArray</code></td></tr>
+          <tr><th scope="row"><code>f64</code></th><td><code>Double</code></td><td><code>DoubleArray</code></td></tr>
+          <tr><th scope="row"><code>bool</code></th><td><code>Boolean</code></td><td>Not supported</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Kotlin keeps the raw bits of unsigned slices in the signed array of the same width.</p>
+  </div>
+</section>
+
+<section class="text" id="text">
+  <h2>Strings cross as UTF-8 bytes</h2>
+  <!-- text: written by demos/build.mjs -->
+  <div data-bw-island="demo" data-bw-props="7e9a0e7fd46f58df0100000000000000" data-bw-build="1" data-bw-src="wasm/demos.wasm" data-bw-boot="manual"><div class="field"><label for="words">Type a sentence</label><input id="words" disabled type="text" autocomplete="off" spellcheck="false" maxlength="80" value="  Blood   says  héllo to  Kotlin 👋 "></div><div id="bytes" class="bytes" aria-hidden="true"><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="word"><span class="char"><b>B</b><i>42</i></span><span class="char"><b>l</b><i>6C</i></span><span class="char"><b>o</b><i>6F</i></span><span class="char"><b>o</b><i>6F</i></span><span class="char"><b>d</b><i>64</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="word"><span class="char"><b>s</b><i>73</i></span><span class="char"><b>a</b><i>61</i></span><span class="char"><b>y</b><i>79</i></span><span class="char"><b>s</b><i>73</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="word"><span class="char"><b>h</b><i>68</i></span><span class="char"><b>é</b><i>C3 A9</i></span><span class="char"><b>l</b><i>6C</i></span><span class="char"><b>l</b><i>6C</i></span><span class="char"><b>o</b><i>6F</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="word"><span class="char"><b>t</b><i>74</i></span><span class="char"><b>o</b><i>6F</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="word"><span class="char"><b>K</b><i>4B</i></span><span class="char"><b>o</b><i>6F</i></span><span class="char"><b>t</b><i>74</i></span><span class="char"><b>l</b><i>6C</i></span><span class="char"><b>i</b><i>69</i></span><span class="char"><b>n</b><i>6E</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span><span class="word"><span class="char"><b>👋</b><i>F0 9F 91 8B</i></span></span><span class="space"><span class="char"><b></b><i>20</i></span></span></div><dl class="results"><div><dt><code>Words.count(text)</code></dt><dd id="words-count">6</dd></div><div><dt><code>Words.average(text)</code></dt><dd id="words-average">4</dd></div><div class="wide"><dt><code>Words.tidy(text)</code></dt><dd id="words-tidy">Blood says héllo to Kotlin 👋</dd></div></dl></div><!-- /text -->
+  <div class="how">
+    <p>A slice of <code>u8</code> is a <code>ByteArray</code> in Kotlin. Two settings add a version for text. <code>textInput()</code> takes a <code>String</code>, and <code>textTransform()</code> also returns one.</p>
+    <p>With this <code>marrow</code> block, Marrow generates the object <code>Words</code> and the three functions above. The average is in bytes, rounded down. <code>exclude</code> leaves out <code>words_each</code>, because Marrow can’t bind its callback.</p>
+    <div class="note states">
+      <p class="is-live">Each red block is one word, as Blood sees it. The Blood code is from the words sample and runs in your browser.</p>
+      <p class="is-still">Each red block is one word, as Blood sees it. The Blood code is from the words sample. It made these results when the page was built. The field needs JavaScript and WebAssembly.</p>
+      <p class="is-stopped">Each red block is one word, as Blood sees it. The Blood code is from the words sample. It isn’t running now, so the field is off. Reload the page to try again.</p>
+    </div>
+  </div>
+  <pre class="settings" tabindex="0"><code>marrow {
+    library = "words"
+    kotlinPackage = "com.example.words"
+    exclude("words_each")
+    function("words_count") { textInput() }
+    function("words_average") { textInput() }
+    function("words_tidy") { textTransform() }
+}</code></pre>
+</section>
+
+<section class="traps" id="traps">
+  <img class="macro" src="img/macro.webp" srcset="img/macro-small.webp 1100w, img/macro.webp 1800w" sizes="100vw" width="1800" height="1125" alt="" loading="lazy">
+  <div class="panel">
+    <div class="intro">
+      <h2>When Blood traps, Kotlin throws</h2>
+      <p class="lead">The message names the reason and the exported function. The next call works as usual.</p>
+      <p class="note"><a href="https://github.com/static-var/Marrow/blob/16ec622686e701c75442aacd831fff7cf4760291/marrow-plugin/src/test/resources/smoke/src/commonTest/kotlin/ProbeTest.kt#L89-L104">One of Marrow’s tests</a> makes these four calls on the JVM and macOS and checks each message. This page shows the recorded exceptions.</p>
+    </div>
+    <fieldset class="choices">
+      <legend class="hidden">Cause of the trap</legend>
+        <label><input type="radio" name="trap" value="zero" checked><span>Divide by zero</span></label>
+        <label><input type="radio" name="trap" value="overflow"><span>Integer overflow</span></label>
+        <label><input type="radio" name="trap" value="bounds"><span>Read past the end</span></label>
+        <label><input type="radio" name="trap" value="assert"><span>Failed assertion</span></label>
+    </fieldset>
+    <div class="outcome" aria-live="polite">
+      <div class="trap for-zero">
+        <p class="cause"><span>This line runs in Blood</span><code>a / b</code></p>
+        <p class="caller"><span>The test calls it from Kotlin</span><code>Probe.divideLong(1, 0)</code></p>
+        <p class="message"><span>The recorded exception</span><b>ArithmeticException:</b> Blood runtime trap: code 2 (division_by_zero) in probe_divide_i64</p>
+      </div>
+      <div class="trap for-overflow">
+        <p class="cause"><span>This line runs in Blood</span><code>a / b</code></p>
+        <p class="caller"><span>The test calls it from Kotlin</span><code>Probe.divideLong(Long.MIN_VALUE, -1)</code></p>
+        <p class="message"><span>The recorded exception</span><b>ArithmeticException:</b> Blood runtime trap: code 1 (integer_overflow) in probe_divide_i64</p>
+      </div>
+      <div class="trap for-bounds">
+        <p class="cause"><span>This line runs in Blood</span><code>out[i] = values[i] / 2</code></p>
+        <p class="caller"><span>The test calls it from Kotlin</span><code>val values = byteArrayOf(8)
+val out = ByteArray(1)
+Probe.halveByte(values, 1, out)</code></p>
+        <p class="message"><span>The recorded exception</span><b>ArithmeticException:</b> Blood runtime trap: code 4 (bounds_check) in probe_halve_i8</p>
+      </div>
+      <div class="trap for-assert">
+        <p class="cause"><span>This line runs in Blood</span><code>assert object[index] == expected</code></p>
+        <p class="caller"><span>The test calls it from Kotlin</span><code>val values = byteArrayOf(8)
+Probe.expectByte(0u, values, 9u)</code></p>
+        <p class="message"><span>The recorded exception</span><b>ArithmeticException:</b> Blood runtime trap: code 9 (assertion_failed) in probe_expect_byte</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="packages" id="packages">
+  <h2>One module can hold several packages</h2>
+  <p class="lead">Each Blood package has a directory in <code>blood/</code> and gets its own Kotlin object. You list nothing in the build script.</p>
+  <ul class="tree">
+    <li><code>blood/audio_input</code><code>AudioInput</code></li>
+    <li><code>blood/audio_decoder</code><code>AudioDecoder</code></li>
+    <li><code>blood/audio_player</code><code>AudioPlayer</code></li>
+  </ul>
+  <figure class="file kotlin">
+    <figcaption>Playback.kt, shortened</figcaption>
+    <pre tabindex="0"><code>fun preparePlayback(
+    pcm: ByteArray,
+    gainPercent: Int = 100,
+): ShortArray {
+    val size = <b>AudioInput.countSamples</b>(pcm)
+    val samples = ShortArray(size)
+    <b>AudioDecoder.decodePcm16</b>(pcm, samples)
+    <b>AudioPlayer.applyGain</b>(samples, gainPercent)
+    return samples
+}</code></pre>
+  </figure>
+  <!-- volume: written by demos/build.mjs -->
+  <div data-bw-island="demo" data-bw-props="7e9a0e7fd46f58df02000000000000002c01000000001a3051544367ef66d0545c35000fe3e898c908b6b8b085b9decd62e9c706d2204133753bc338712c5819460346eee5dda1d48ed341dafde61cf793078215b11ee221f91eeb167f0beefe7af30bebdbe655e70becdcf332fd5406b00d22121d13b6100000432efc4c45559d468c26c3fe3fda52c252bc7dc84be2f701c81e6731b435a02bde16a9fdeee673d866d5bbdd6bee7a026714a81fca21ea1a800d8bfd69eface636e5e0eaa7f557027a0d42143c159310ec07d5fd0ff5cdef2cef00f3f2f9f701e00800007425874315577d5ebd59504ae732f81648fa6be05bcc1fc0a4bcb1c107ce97dfd5f31208d2191527902ec42f032b54214314ad0579f75eebb2e244de4fde7ce2fbe9a0f314fefe073110cb154d18a4171f14650e5207dffffdf87af3eaef97ee81ef" data-bw-build="1" data-bw-src="wasm/demos.wasm" data-bw-boot="manual"><div class="wave"><svg id="wave" role="img" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-labelledby="wave-state"><path class="kept" d="M4 150V148.5M12 150V70.0M20 150V9.7M44 150V8.9M52 150V61.3M60 150V125.1M68 150V188.4M76 150V240.5M84 150V273.0M92 150V281.9M100 150V267.2M108 150V233.4M116 150V187.6M124 150V138.8M132 150V95.4M140 150V64.8M148 150V51.1M156 150V55.6M164 150V76.1M172 150V107.9M180 150V144.6M188 150V179.4M196 150V206.7M204 150V222.1M212 150V223.9M220 150V212.8M228 150V191.6M236 150V164.7M244 150V137.4M252 150V114.3M260 150V99.0M268 150V93.7M276 150V98.5M284 150V111.9M292 150V130.9M300 150V151.7M308 150V170.8M316 150V184.8M324 150V191.8M332 150V191.0M340 150V183.2M348 150V170.2M356 150V154.6M364 150V139.5M372 150V127.3M380 150V119.9M388 150V118.2M396 150V122.2M404 150V148.5M412 150V73.1M420 150V21.9M428 150V8.2M436 150V32.5M444 150V85.9M452 150V152.0M460 150V212.8M468 150V252.6M476 150V262.6M484 150V242.3M492 150V199.4M500 150V146.8M508 150V98.8M516 150V67.8M524 150V60.7M532 150V77.5M540 150V112.0M548 150V153.8M556 150V191.7M564 150V215.8M572 150V220.8M580 150V207.0M588 150V179.2M596 150V145.9M604 150V116.1M612 150V97.4M620 150V93.8M628 150V105.3M636 150V127.6M644 150V154.0M652 150V177.6M660 150V192.1M668 150V194.5M676 150V185.1M684 150V167.2M692 150V146.2M700 150V127.6M708 150V116.3M716 150V114.7M724 150V122.5M732 150V136.9M740 150V153.6M748 150V168.2M756 150V176.9M764 150V178.0M772 150V171.6M780 150V160.0M788 150V146.8M796 150V135.3M804 150V148.5M812 150V87.7M820 150V37.7M852 150V26.4M860 150V65.3M868 150V111.8M876 150V159.5M884 150V202.5M892 150V235.9M900 150V256.2M908 150V262.0M916 150V253.6M924 150V233.1M932 150V203.9M940 150V170.2M948 150V136.6M956 150V107.1M964 150V85.0M972 150V72.6M980 150V70.6M988 150V78.5M996 150V94.6M1004 150V116.3M1012 150V140.6M1020 150V164.1M1028 150V184.3M1036 150V198.7M1044 150V206.1M1052 150V206.0M1060 150V199.1M1068 150V186.6M1076 150V170.5M1084 150V153.1M1092 150V136.8M1100 150V123.1M1108 150V113.8M1116 150V109.6M1124 150V110.7M1132 150V116.6M1140 150V126.1M1148 150V137.9M1156 150V151.5M1164 150V161.6M1172 150V170.8M1180 150V176.7M1188 150V178.9M1196 150V177.4"/><path class="limited" d="M28 150V8.1M36 150V8.1M828 150V8.1M836 150V8.1M844 150V8.1"/></svg><div class="control"><label for="gain">Volume</label><input id="gain" disabled type="range" min="0" max="200" step="5" autocomplete="off" aria-valuetext="150 percent" style="--fill: calc(1.375rem + (100% - 2.75rem) * 150 / 200)" value="150"><output id="gain-out" for="gain">150%</output></div><p id="wave-state">Red samples passed the 16-bit range, so <code>audio_player</code> set them to its limit.</p></div></div><!-- /volume -->
+  <div class="note states">
+    <p class="is-live">The three packages run in your browser. The sound is made up for this page.</p>
+    <p class="is-still">The three packages made this drawing when the page was built. The slider needs JavaScript and WebAssembly.</p>
+    <p class="is-stopped">The three packages aren’t running now, so the slider is off. Reload the page to try again.</p>
+  </div>
+</section>
+
+<section class="version" id="version">
+  <h2>The plugin version names its compiler</h2>
+  <p class="number" aria-label="Version 0.0.28-0.3.0"><span>0.0.28<small>Blood compiler</small></span><span aria-hidden="true">-</span><span>0.3.0<small>Marrow</small></span></p>
+  <div class="facts">
+    <p>You don’t install Blood. The first build downloads this exact release and keeps it in your Gradle user home.</p>
+    <p>Before Marrow uses the compiler, it checks a SHA-256 digest that covers every file. If a file differs, it installs the release again.</p>
+    <p>If a <code>workspace.blood</code> file asks for another compiler, the build stops and names the file.</p>
+  </div>
+</section>
+
+<section class="limits" id="limits">
+  <h2>Check these limits before you start</h2>
+  <dl>
+    <div><dt>You build on a Mac</dt><dd>The build needs Apple silicon and an ARM64 JDK. It stops on Linux, Windows and Intel Macs.</dd></div>
+    <div><dt>The JVM library is for Macs too</dt><dd>It loads on Apple silicon only. For a Linux machine, use <code>linuxX64()</code> or <code>linuxArm64()</code>.</dd></div>
+    <div><dt>Android is 64-bit ARM</dt><dd>The AAR has an <code>arm64-v8a</code> library and needs API level 28 or later.</dd></div>
+    <div><dt>Seven targets, no others</dt><dd>Windows, watchOS, tvOS, JavaScript and WebAssembly targets stop the build.</dd></div>
+    <div><dt>Numbers, booleans and slices</dt><dd>Marrow can’t bind callbacks, structs, <code>f16</code> or slices of <code>bool</code>. The build names the export so that you can exclude it.</dd></div>
+  </dl>
+</section>
+
+<section class="setup" id="setup">
+  <h2>Set up Marrow</h2>
+  <p class="lead">These six files make a working module. Copy them, then run the test.</p>
+  <div class="files">
+    <fieldset class="choices">
+      <legend class="hidden">File</legend>
+        <label class="is-kotlin"><input type="radio" name="file" value="settings"><span>settings.gradle.kts</span></label>
+        <label class="is-kotlin"><input type="radio" name="file" value="build-file" checked><span>build.gradle.kts</span></label>
+        <label class="is-blood"><input type="radio" name="file" value="package"><span><small>blood/</small>package.blood</span></label>
+        <label class="is-blood"><input type="radio" name="file" value="function"><span><small>blood/</small>temperature.blood</span></label>
+        <label class="is-kotlin"><input type="radio" name="file" value="api"><span><small>src/commonMain/kotlin/</small>Temperature.kt</span></label>
+        <label class="is-kotlin"><input type="radio" name="file" value="test"><span><small>src/commonTest/kotlin/</small>TemperatureTest.kt</span></label>
+    </fieldset>
+    <div class="view">
+      <figure class="file kotlin for-settings" data-path="settings.gradle.kts">
+        <figcaption>settings.gradle.kts</figcaption>
+        <button type="button" class="copy" data-copy="file">Copy file</button>
+        <pre tabindex="0"><code>pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
     }
 }
-</code></pre></div>
-    </div>
-    <div class="pane white">
-      <h3>Kotlin</h3>
-      <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" aria-label="The marrow block in build.gradle.kts"><code data-copy="marrow block">marrow {
-    library = "marrow"
-    kotlinPackage = "dev.staticvar.marrow"
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+    }
 }
-</code></pre></div>
-      <div class="code"><h4>src/commonMain/kotlin/Filter.kt</h4><pre tabindex="0" aria-label="src/commonMain/kotlin/Filter.kt"><code data-copy="Filter.kt">package dev.staticvar.marrow
-
-fun grayscale(rgb: ByteArray): ByteArray {
-    val gray = ByteArray(rgb.size / 3)
-    <mark>Marrow.grayscale</mark>(rgb, gray)
-    return gray
-}
-</code></pre></div>
-    </div>
-  </div>
-  <div class="joint columns">
-    <p><strong><code>@export</code> makes a function available to Kotlin.</strong> Marrow finds every export when you build. You do not list the functions in Gradle, and you write no JNI or cinterop code.</p>
-    <p><strong>Your names set the Kotlin call.</strong> This example has <code>library = "marrow"</code>, so the generated object is <code>Marrow</code>. The symbol <code>marrow_grayscale</code> becomes <code>grayscale</code>. Together they give <code>Marrow.grayscale(rgb, gray)</code>. A library named <code>image_processor</code> gives <code>ImageProcessor</code>. <a href="/docs/#naming">See how the names map</a></p>
-    <p><strong>The generated object is <code>internal</code>.</strong> Other modules call your own public functions, such as the one in <code>Filter.kt</code>. To pass only part of an array, <a href="/docs/#offsets">use an offset</a>.</p>
-  </div>
-</section>
-
-<section class="setup" id="setup" aria-labelledby="setup-title">
-  <div class="intro">
-    <h2 id="setup-title">Add Marrow to your module</h2>
-    <p>This version is a developer preview. You need an Apple silicon Mac with macOS 15 or later, Xcode, and a full ARM64 JDK 21. You do not need your own copy of Blood.</p>
-    <p>Gradle downloads the plugin from the <a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a>. Your dependency repositories must include <code>mavenCentral()</code>.</p>
-    <div class="code plugin"><pre tabindex="0" aria-label="Plugin line"><code data-copy="plugin line">id("dev.staticvar.marrow") version <span class="nowrap">"0.0.28-0.3.0"</span></code></pre></div>
-    <p><a href="/docs/#quickstart">Follow the quick start</a><br><a href="/docs/#troubleshooting">Fix a build problem</a><br><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change names, use text, or exclude exports</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-marrow-02">Upgrade from Marrow 0.2</a><br><a href="https://github.com/static-var/Marrow#upgrade-from-manual-bindings">Upgrade from manual bindings</a></p>
-  </div>
-  <ol>
-    <li>
-      <h3>Apply the plugin and choose your targets</h3>
-      <p>This is the full build file for the grayscale example.</p>
-      <div class="code"><h4>build.gradle.kts</h4><pre tabindex="0" aria-label="build.gradle.kts"><code data-copy="build.gradle.kts">plugins {
+rootProject.name = "starter"</code></pre>
+      </figure>
+      <figure class="file kotlin for-build-file" data-path="build.gradle.kts">
+        <figcaption>build.gradle.kts</figcaption>
+        <button type="button" class="copy" data-copy="file">Copy file</button>
+        <pre tabindex="0"><code>plugins {
     kotlin("multiplatform") version "2.5.0"
     id("dev.staticvar.marrow") version "0.0.28-0.3.0"
 }
 
 marrow {
-    library = "marrow"
-    kotlinPackage = "dev.staticvar.marrow"
+    library = "starter"
+    kotlinPackage = "com.example.starter"
 }
 
 kotlin {
     jvm()
     macosArm64()
-}
-</code></pre></div>
-    </li>
-    <li>
-      <h3>Put the Blood files in your module</h3>
-      <p>Marrow looks for <code>package.blood</code> in the <code>blood</code> directory. You can choose the names of the other <code>.blood</code> files. The <code>library</code> value must match the <code>name</code> in <code>package.blood</code>. The <code>library</code> value also sets the name of the generated object.</p>
-      <div class="code"><pre tabindex="0" aria-label="Files in the module"><code>your-module/
-├── build.gradle.kts
-├── blood/
-│   ├── package.blood
-│   └── filter.blood
-└── src/commonMain/kotlin/
-    └── Filter.kt</code></pre></div>
-      <p><a href="/docs/#files">See what each file does</a><br><a href="/docs/#multiple-packages">Use multiple Blood packages</a></p>
-    </li>
-  </ol>
-</section>
+    sourceSets.commonTest.dependencies { implementation(kotlin("test")) }
+}</code></pre>
+      </figure>
+      <figure class="file blood for-package" data-path="blood/package.blood">
+        <figcaption>blood/package.blood</figcaption>
+        <button type="button" class="copy" data-copy="file">Copy file</button>
+        <pre tabindex="0"><code>Package {
+    name: "starter"
+    ffi: Ffi { symbols: ["starter_*"] }
+}</code></pre>
+      </figure>
+      <figure class="file blood for-function" data-path="blood/temperature.blood">
+        <figcaption>blood/temperature.blood</figcaption>
+        <button type="button" class="copy" data-copy="file">Copy file</button>
+        <pre tabindex="0"><code>namespace starter
 
-<section class="version" aria-labelledby="version-title">
-  <h2 id="version-title">Each plugin version uses one Blood release</h2>
-  <p class="number"><span>0.0.28<small>Blood release</small></span><span>-0.3.0<small>Marrow release</small></span></p>
-  <div class="columns">
-    <p>The generated code depends on the header and runtime of that Blood release. To change the Blood version, change the plugin version.</p>
-    <p>Marrow downloads the official archive and checks its SHA-256 digest. If your package, its workspace, or <code>BLOOD_TOOLCHAIN</code> asks for a different release, the build stops.</p>
-    <p><strong>This version is a developer preview.</strong> Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.</p>
-  </div>
-</section>
+@export("starter_celsius_to_fahrenheit")
+pub fn celsius_to_fahrenheit(celsius: f64) -&gt; f64 { celsius * 9.0 / 5.0 + 32.0 }</code></pre>
+      </figure>
+      <figure class="file kotlin for-api" data-path="src/commonMain/kotlin/Temperature.kt">
+        <figcaption>src/commonMain/kotlin/Temperature.kt</figcaption>
+        <button type="button" class="copy" data-copy="file">Copy file</button>
+        <pre tabindex="0"><code>package com.example.starter
 
-<section class="targets" id="targets" aria-labelledby="targets-title">
-  <h2 id="targets-title">Build on Apple silicon. Run on these targets.</h2>
-  <table>
-    <thead><tr><th scope="col">Kotlin target</th><th scope="col">Runs on</th><th scope="col">Also needed to build</th></tr></thead>
-    <tbody>
-      <tr><th scope="row"><code>jvm()</code></th><td>macOS 15 or later, Apple silicon only</td><td>Nothing else</td></tr>
-      <tr><th scope="row"><code>android { }</code></th><td>Android API 28 or later, <span class="nowrap">arm64-v8a</span> only</td><td>Android SDK and NDK 30.0.16248370</td></tr>
-      <tr><th scope="row"><code>iosArm64()</code> <code>iosSimulatorArm64()</code></th><td>iOS 17.4 or later. The simulator needs Apple silicon.</td><td>Nothing else</td></tr>
-      <tr><th scope="row"><code>macosArm64()</code></th><td>macOS 15 or later, Apple silicon only</td><td>Nothing else</td></tr>
-      <tr><th scope="row"><code>linuxX64()</code> <code>linuxArm64()</code></th><td>Linux, tested with glibc 2.36</td><td>Nothing else</td></tr>
-    </tbody>
-  </table>
-  <div class="columns">
-    <p><strong>Every build needs an Apple silicon Mac,</strong> also for Android and Linux targets. The JVM library does not load on Linux, Windows, or Intel Macs. The Linux targets are for Kotlin/Native programs.</p>
-    <p>In an Android app, set <code>abiFilters</code> to <span class="nowrap">arm64-v8a.</span> You can select another NDK with <code>marrow.ndkVersion</code>. <a href="https://github.com/static-var/Marrow#set-up-an-android-app">Set up an Android app</a></p>
-    <p>JavaScript, WebAssembly, Windows, and Intel Apple targets stop the build with an error. Marrow is tested with Gradle 9.9.3, Kotlin 2.5.0, and Android Gradle Plugin 9.5.3. <a href="https://github.com/static-var/Marrow#compatibility">Read the compatibility notes</a></p>
-  </div>
-</section>
+fun celsiusToFahrenheit(celsius: Double): Double = <b>Starter.celsiusToFahrenheit</b>(celsius)</code></pre>
+      </figure>
+      <figure class="file kotlin for-test" data-path="src/commonTest/kotlin/TemperatureTest.kt">
+        <figcaption>src/commonTest/kotlin/TemperatureTest.kt</figcaption>
+        <button type="button" class="copy" data-copy="file">Copy file</button>
+        <pre tabindex="0"><code>package com.example.starter
 
-<section class="benchmark" id="benchmark" aria-labelledby="benchmark-title">
-  <h2 id="benchmark-title">The plain Kotlin loop was faster at 1 and 21 pixels. Blood was faster at the four larger sizes.</h2>
-  <p class="lead">The test converts an RGB image to grayscale. It compares a <a href="https://github.com/static-var/Marrow/blob/main/benchmarks/src/commonMain/kotlin/Benchmark.kt">plain Kotlin loop</a> with the same formula in Blood, called through Marrow. Each ratio compares Blood with that loop, not with an earlier Blood version. The test covers six image sizes on one Mac, so it does not show the exact size where Blood becomes faster.</p>
-  <div class="measure with-js">
-    <div class="chart">
-      <div class="bar kotlin"><p class="label">Plain Kotlin loop</p><div class="track"><i class="fill"></i><i class="whisker"></i><span class="value"></span></div><p class="range"></p></div>
-      <div class="bar blood"><p class="label">Blood through Marrow</p><div class="track"><i class="fill"></i><i class="whisker"></i><span class="value"></span></div><p class="range"></p></div>
-      <div class="axis" aria-hidden="true"></div>
-      <p class="hint">Median time for one image. Shorter is faster. The scale changes with your choice.</p>
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class TemperatureTest {
+    @Test fun convertsCelsiusToFahrenheit() {
+        assertEquals(32.0, celsiusToFahrenheit(0.0))
+        assertEquals(212.0, celsiusToFahrenheit(100.0))
+        assertEquals(-40.0, celsiusToFahrenheit(-40.0))
+    }
+}</code></pre>
+      </figure>
     </div>
-    <div class="answer" aria-live="polite">
-      <p id="ratio"></p>
-      <p>Plain Kotlin loop time ÷ Blood time</p>
-      <p id="winner"></p>
-    </div>
-    <form id="choice">
-      <fieldset>
-        <legend>Runtime</legend>
-        <label><input type="radio" name="runtime" value="jvm" checked><span>JVM</span></label>
-        <label><input type="radio" name="runtime" value="native"><span>Kotlin/Native</span></label>
-      </fieldset>
-      <fieldset>
-        <legend>Pixels in the image</legend>
-        <label><input type="radio" name="pixels" value="1"><span>1</span></label>
-        <label><input type="radio" name="pixels" value="21"><span>21</span></label>
-        <label><input type="radio" name="pixels" value="1365"><span>1,365</span></label>
-        <label><input type="radio" name="pixels" value="21845"><span>21,845</span></label>
-        <label><input type="radio" name="pixels" value="349525"><span>349,525</span></label>
-        <label><input type="radio" name="pixels" value="2073600" checked><span>1920 × 1080</span></label>
-      </fieldset>
-    </form>
   </div>
-  <details id="results" open>
-    <summary>All 12 results</summary>
-    <div class="scroll" tabindex="0" role="region" aria-label="All 12 results">
-    <table>
-      <caption>Median and range of 11 runs, in nanoseconds. A ratio below 1 means that the Kotlin loop is faster.</caption>
-      <thead><tr><th scope="col">Runtime</th><th scope="col">Pixels</th><th scope="col">Plain Kotlin loop</th><th scope="col">Blood through Marrow</th><th scope="col">Kotlin ÷ Blood</th></tr></thead>
-      <tbody>
-        <tr data-runtime="jvm" data-pixels="1"><td>JVM</td><td>1</td><td data-kotlin="1.0633 1.0492 1.0883">1.06 <small>1.05 to 1.09</small></td><td data-blood="201.6746 198.384 203.8642">201.7 <small>198.4 to 203.9</small></td><td>0.005×</td></tr>
-        <tr data-runtime="jvm" data-pixels="21"><td>JVM</td><td>21</td><td data-kotlin="9.6429 9.534 9.6852">9.64 <small>9.53 to 9.69</small></td><td data-blood="209.4075 206.4756 211.7658">209.4 <small>206.5 to 211.8</small></td><td>0.05×</td></tr>
-        <tr data-runtime="jvm" data-pixels="1365"><td>JVM</td><td>1,365</td><td data-kotlin="555.0323 549.0903 573.6646">555.0 <small>549.1 to 573.7</small></td><td data-blood="350.393 345.2543 368.775">350.4 <small>345.3 to 368.8</small></td><td>1.58×</td></tr>
-        <tr data-runtime="jvm" data-pixels="21845"><td>JVM</td><td>21,845</td><td data-kotlin="8854.1437 8759.1754 8889.9361">8,854 <small>8,759 to 8,890</small></td><td data-blood="4182.2399 3993.8295 4452.4137">4,182 <small>3,994 to 4,452</small></td><td>2.12×</td></tr>
-        <tr data-runtime="jvm" data-pixels="349525"><td>JVM</td><td>349,525</td><td data-kotlin="143900.9561 142811.7719 144897.6667">143,901 <small>142,812 to 144,898</small></td><td data-blood="38842.4737 38342.1053 40220.3947">38,842 <small>38,342 to 40,220</small></td><td>3.70×</td></tr>
-        <tr data-runtime="jvm" data-pixels="2073600"><td>JVM</td><td>2,073,600</td><td data-kotlin="865093.75 856402.1 878447.9">865,094 <small>856,402 to 878,448</small></td><td data-blood="235300 228443.8 242110.4">235,300 <small>228,444 to 242,110</small></td><td>3.68×</td></tr>
-        <tr data-runtime="native" data-pixels="1"><td>Kotlin/Native</td><td>1</td><td data-kotlin="2.9579 2.9198 3.0294">2.96 <small>2.92 to 3.03</small></td><td data-blood="20.3019 19.891 20.6492">20.3 <small>19.9 to 20.6</small></td><td>0.15×</td></tr>
-        <tr data-runtime="native" data-pixels="21"><td>Kotlin/Native</td><td>21</td><td data-kotlin="15.8823 15.7348 16.3035">15.9 <small>15.7 to 16.3</small></td><td data-blood="19.7185 19.4673 19.8994">19.7 <small>19.5 to 19.9</small></td><td>0.81×</td></tr>
-        <tr data-runtime="native" data-pixels="1365"><td>Kotlin/Native</td><td>1,365</td><td data-kotlin="936.6412 918.636 945.0715">936.6 <small>918.6 to 945.1</small></td><td data-blood="82.6721 82.2001 83.9476">82.7 <small>82.2 to 83.9</small></td><td>11.33×</td></tr>
-        <tr data-runtime="native" data-pixels="21845"><td>Kotlin/Native</td><td>21,845</td><td data-kotlin="15035.041 14873.5426 15159.5175">15,035 <small>14,874 to 15,160</small></td><td data-blood="1075.0913 1054.1443 1093.8525">1,075 <small>1,054 to 1,094</small></td><td>13.98×</td></tr>
-        <tr data-runtime="native" data-pixels="349525"><td>Kotlin/Native</td><td>349,525</td><td data-kotlin="231205.0439 229361.4825 233825.2982">231,205 <small>229,361 to 233,825</small></td><td data-blood="16672.1491 16383.7719 16889.2544">16,672 <small>16,384 to 16,889</small></td><td>13.87×</td></tr>
-        <tr data-runtime="native" data-pixels="2073600"><td>Kotlin/Native</td><td>2,073,600</td><td data-kotlin="1388570.8 1360322.95 1405322.95">1,388,571 <small>1,360,323 to 1,405,323</small></td><td data-blood="99591.65 97575.05 102468.7">99,592 <small>97,575 to 102,469</small></td><td>13.94×</td></tr>
-      </tbody>
-    </table>
-    </div>
-  </details>
-  <div class="method">
-    <div>
-      <h3>What was timed</h3>
-      <p>The Blood time includes the whole Marrow call, with its array checks and the JNI or cinterop bridge. Both sides reuse arrays that were allocated before the timer started. Each run did 10 warm-up rounds before the 12 measured rounds.</p>
-      <p>The machine was an Apple M4 Pro with macOS 27.0.1, Corretto 21.0.11, Kotlin 2.5.0, and Blood 0.0.28. The times were measured with Marrow 0.2.1.</p>
-    </div>
-    <div>
-      <h3>What the numbers do not show</h3>
-      <p>They describe one filter on one Mac. The Kotlin side is a portable loop on one thread, without manual unrolling or SIMD code. The test does not measure phones, first calls, array allocation, or a complete app. Measure your own function before you move it to Blood.</p>
-      <p>A different Kotlin loop can be much faster. In a separate Kotlin/Native test at 1920 × 1080, a loop unrolled by hand to 16 pixels per step took 0.130 ms and Blood took 0.097 ms. That ratio is 1.34×. These are medians of 11 runs with a different benchmark program, so they are not in the results above or the raw data.</p>
-    </div>
-    <div>
-      <h3>Run it again</h3>
-      <p>In a checkout of the repository, run this command.</p>
-      <div class="code"><pre tabindex="0" aria-label="Benchmark command"><code data-copy="command">scripts/check-benchmark --runs 11</code></pre></div>
-      <p><a href="benchmark-runs.csv" download>Download the raw data (CSV)</a><br><a href="https://github.com/static-var/Marrow#benchmarks">Read how the times were measured</a></p>
-    </div>
+  <div class="run">
+    <p>Run this in the same directory. The first build downloads Blood 0.0.28.</p>
+    <p class="command"><code>./gradlew jvmTest</code><button type="button" class="copy" data-copy="command">Copy command</button></p>
+  </div>
+  <div class="bone" data-bone="close" role="img" aria-label="The seven slices close into one bone.">
+    <img class="shadow" src="img/shadow.webp" width="700" height="380" alt="" loading="lazy">
+      <span class="slice s0"><img src="img/slice-0.webp" srcset="img/slice-0-small.webp 314w, img/slice-0.webp 628w" sizes="(max-width: 760px) 34vw, 20vw" width="628" height="920" alt="" loading=lazy></span>
+      <span class="slice s1"><img src="img/slice-1.webp" srcset="img/slice-1-small.webp 258w, img/slice-1.webp 516w" sizes="(max-width: 760px) 34vw, 20vw" width="516" height="764" alt="" loading=lazy></span>
+      <span class="slice s2"><img src="img/slice-2.webp" srcset="img/slice-2-small.webp 231w, img/slice-2.webp 462w" sizes="(max-width: 760px) 34vw, 20vw" width="462" height="473" alt="" loading=lazy></span>
+      <span class="slice s3"><img src="img/slice-3.webp" srcset="img/slice-3-small.webp 223w, img/slice-3.webp 446w" sizes="(max-width: 760px) 34vw, 20vw" width="446" height="432" alt="" loading=lazy></span>
+      <span class="slice s4"><img src="img/slice-4.webp" srcset="img/slice-4-small.webp 227w, img/slice-4.webp 454w" sizes="(max-width: 760px) 34vw, 20vw" width="454" height="433" alt="" loading=lazy></span>
+      <span class="slice s5"><img src="img/slice-5.webp" srcset="img/slice-5-small.webp 248w, img/slice-5.webp 495w" sizes="(max-width: 760px) 34vw, 20vw" width="495" height="629" alt="" loading=lazy></span>
+      <span class="slice s6"><img src="img/slice-6.webp" srcset="img/slice-6-small.webp 328w, img/slice-6.webp 657w" sizes="(max-width: 760px) 34vw, 20vw" width="657" height="888" alt="" loading=lazy></span>
+  </div>
+  <div class="next">
+    <a class="ts-button" href="reference.html">Read the reference</a>
+    <a href="https://github.com/static-var/Marrow">Marrow on GitHub</a>
   </div>
 </section>
-
-<section class="next" aria-labelledby="next-title">
-  <div class="limits">
-    <h2 id="next-title">Know these limits before you start</h2>
-    <dl>
-      <div><dt>Functions return one scalar or nothing</dt><dd>Pass numbers, Booleans, number arrays, and UTF-8 text. To get an array back, pass one for Blood to fill. Marrow does not support structs, callbacks, or async functions.</dd></div>
-      <div><dt>Unsupported exports stop the build</dt><dd>The error shows the line to add, such as <code>exclude("words_each")</code>. The build also stops if you set an option for a function that does not exist.</dd></div>
-      <div><dt>Traps become exceptions</dt><dd>A trap is a Blood runtime error, such as a division by zero. Marrow throws <code>ArithmeticException</code>. A trap can leak memory, and some traps end the whole process. Check input before the call.</dd></div>
-      <div><dt>Arrays must stay separate</dt><dd>If you pass the same array as input and output, Marrow throws <code>IllegalArgumentException</code>. Do not use an array on another thread until the call returns.</dd></div>
-      <div><dt>Blood borrows arrays for one call</dt><dd>Marrow also treats a raw pointer with a matching <code>size_t</code> length as an array. Blood must not keep the pointer after the call. The pointer can be null if the array is empty. Exclude an export that does not follow these rules.</dd></div>
-      <div><dt>Text must be valid Unicode and fit</dt><dd>Invalid text throws <code>CharacterCodingException</code>. <code>textTransform()</code> works only if the output is no longer than the input in UTF-8 bytes. A longer result throws <code>IllegalStateException</code>.</dd></div>
-    </dl>
-    <p><a href="https://github.com/static-var/Marrow#supported-types">See all supported types</a><br><a href="https://github.com/static-var/Marrow#limits-to-plan-for">Read all limits</a></p>
-  </div>
-  <div class="examples">
-    <h2>Try a working example</h2>
-    <ul>
-      <li><a href="https://github.com/static-var/Marrow/tree/main/samples/starter">Starter</a><p>One Blood function, its Kotlin wrapper, and one shared test. It downloads the plugin from the Gradle Plugin Portal. <a href="https://github.com/static-var/Marrow#run-the-starter">See how to run it</a></p></li>
-      <li><a href="https://github.com/static-var/Marrow/tree/main/samples/words">Words</a><p>Passes a Kotlin string to Blood to count its words and remove extra spaces. It builds for every target in the table.</p></li>
-      <li><a href="https://github.com/static-var/Marrow/blob/main/native/filter.blood">Grayscale filter</a><p>Reads and writes byte arrays. The benchmark measures this function.</p></li>
-    </ul>
-  </div>
-</section>
-
 </main>
+<p class="hidden" role="status" id="status"></p>
 
 <footer>
-  <p class="name">Marrow</p>
-  <p><a href="/docs/">Marrow docs</a><br><a href="https://github.com/static-var/Marrow">Marrow on GitHub</a><br><a href="https://github.com/anomalyco/blood">Blood on GitHub</a><br><a href="https://plugins.gradle.org/plugin/dev.staticvar.marrow">Gradle Plugin Portal</a></p>
-  <p>Marrow has the <a href="https://github.com/static-var/Marrow/blob/main/LICENSE">MIT license</a>.<br>The Public Sans font has the <a href="OFL.txt">SIL Open Font License</a>.</p>
+  <p><a href="#top">Marrow</a> 0.3.0 has an MIT license.</p>
+  <ul>
+    <li><a href="docs/index.html">Marrow docs</a></li>
+    <li><a href="reference.html">Reference</a></li>
+    <li><a href="https://github.com/static-var/Marrow">Marrow on GitHub</a></li>
+    <li><a href="https://github.com/anomalyco/blood">Blood on GitHub</a></li>
+  </ul>
+  <p class="fonts">The type is <a href="fonts/familjen-grotesk-OFL.txt">Familjen Grotesk</a> and <a href="fonts/jetbrains-mono-OFL.txt">JetBrains Mono</a>. The demos use <a href="demos/LICENSES.txt">blood-web</a>.</p>
 </footer>
-<p class="unseen" id="status" role="status"></p>
 </body>
 </html>

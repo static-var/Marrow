@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marrow reference: settings, tasks and messages</title>
+<meta name="description" content="Look up each setting, Gradle property, task, exception and common build message of Marrow, the Gradle plugin for calling Blood from Kotlin.">
+<link rel="canonical" href="https://marrow.staticvar.dev/reference.html">
+<meta property="og:site_name" content="Marrow">
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://marrow.staticvar.dev/reference.html">
+<meta property="og:title" content="Marrow reference: settings, tasks and messages">
+<meta property="og:description" content="Look up each setting, Gradle property, task, exception and common build message of Marrow, the Gradle plugin for calling Blood from Kotlin.">
+<meta property="og:image" content="https://marrow.staticvar.dev/img/marrow-reference.png">
+<meta property="og:image:secure_url" content="https://marrow.staticvar.dev/img/marrow-reference.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Marrow Reference share card with the words: Plugin settings and tasks.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Marrow reference: settings, tasks and messages">
+<meta name="twitter:description" content="Look up each setting, Gradle property, task, exception and common build message of Marrow, the Gradle plugin for calling Blood from Kotlin.">
+<meta name="twitter:image" content="https://marrow.staticvar.dev/img/marrow-reference.png">
+<meta name="twitter:image:alt" content="Marrow Reference share card with the words: Plugin settings and tasks.">
+<meta name="theme-color" content="#d6d1c9">
+<link rel="icon" href="img/icon.png" type="image/png">
+<link rel="stylesheet" href="fonts/familjen-grotesk.css">
+<link rel="stylesheet" href="css/menu.css">
+<link rel="stylesheet" href="css/site.css">
+<!-- Loads the text font before the first paint, so no text moves. It also works without its stand-in font. -->
+<script>document.fonts.load('1em "Familjen Grotesk"').catch(() => {})</script>
+<script src="js/menu.js" defer></script>
+</head>
+<body class="reference">
+<a class="skip" href="#module">Skip to the content</a>
+<header>
+  <nav class="menu" data-ts-menu aria-label="Main">
+    <a rel="home" href="index.html">Marrow</a>
+    <a href="index.html#build">How it works</a>
+    <a href="index.html#targets">Targets</a>
+    <a href="index.html#types">Types</a>
+    <a href="index.html#limits">Limits</a>
+    <a href="docs/index.html">Docs</a>
+    <a href="reference.html" aria-current="page">Reference</a>
+    <a data-ts-keep href="https://github.com/static-var/Marrow">GitHub</a>
+  </nav>
+  <h1>Marrow reference</h1>
+  <p class="lead">Settings, tasks and messages of version 0.0.28-0.3.0. To start a module, <a href="index.html#setup">copy the setup files</a> first.</p>
+</header>
+<div class="columns">
+  <nav class="index" aria-label="On this page">
+    <ul>
+      <li><a href="#module">Module settings</a></li>
+      <li><a href="#function">Function settings</a></li>
+      <li><a href="#phones">Android and iOS targets</a></li>
+      <li><a href="#host-tests">Android host tests</a></li>
+      <li><a href="#outside">Properties and variables</a></li>
+      <li><a href="#tasks">Tasks</a></li>
+      <li><a href="#errors">Exceptions</a></li>
+      <li><a href="#messages">Build messages</a></li>
+    </ul>
+  </nav>
+<main>
+  <section id="module">
+    <h2>Module settings</h2>
+    <p>These go in the <code>marrow</code> block of <code>build.gradle.kts</code>.</p>
+    <dl class="entries">
+      <div><dt><code>library = "words"</code></dt><dd>The name in <code>package.blood</code>. The native library names and the default object name come from it. A module with one package needs it.</dd></div>
+      <div><dt><code>kotlinPackage = "com.example"</code></dt><dd>The Kotlin package of the generated objects. Every module needs it.</dd></div>
+      <div><dt><code>objectName = "Bindings"</code></dt><dd>The name of the generated object. The default turns <code>image_processor</code> into <code>ImageProcessor</code>.</dd></div>
+      <div><dt><code>source = file("native")</code></dt><dd>The directory with <code>package.blood</code>. The default is <code>blood</code> in the project directory.</dd></div>
+      <div><dt><code>exclude("words_each")</code></dt><dd>Leaves out these exports. Use it for a function that Marrow can’t bind.</dd></div>
+      <div><dt><code>function("words_tidy") { }</code></dt><dd>Changes the binding of one export. The next section lists what goes inside.</dd></div>
+      <div><dt><code>bloodPackage("audio_input") { }</code></dt><dd>Changes one package when a module has several. It takes <code>objectName</code>, <code>exclude</code> and <code>function</code>.</dd></div>
+      <div><dt><code>ndkVersion = "30.0.16248370"</code></dt><dd>The Android NDK. The default is the Gradle property <code>marrow.ndkVersion</code>, then this version.</dd></div>
+      <div><dt><code>llvmBin = file("llvm/bin")</code></dt><dd>The <code>bin</code> directory of an LLVM with <code>ld.lld</code>, for Linux targets. The default is <code>BLOOD_LLVM_BIN</code>, then the LLVM that Kotlin/Native downloads.</dd></div>
+      <div><dt><code>jdkHome = file("jdk")</code></dt><dd>A JDK with JNI headers, for the JVM library. The default is the Gradle property <code>marrow.jdkHome</code>, then the JDK that runs Gradle, then another JDK that Gradle finds.</dd></div>
+    </dl>
+  </section>
+  <section id="function">
+    <h2>Function settings</h2>
+    <p>These go in <code>function("symbol") { }</code>. The symbol is the name in <code>@export</code>.</p>
+    <dl class="entries">
+      <div><dt><code>kotlinName = "divide"</code></dt><dd>The name in Kotlin. The default is the exported name in lower camel case, without the package name in front.</dd></div>
+      <div><dt><code>textInput()</code></dt><dd>Adds a version that takes a <code>String</code>. The function must have exactly one slice, a <code>[u8]</code> that Blood reads.</dd></div>
+      <div><dt><code>textTransform()</code></dt><dd>Adds a version from <code>String</code> to <code>String</code>, for a function of the form <code>([u8], mut [u8]) -&gt; u64</code>. Blood returns the length. The result can’t have more bytes than the input.</dd></div>
+      <div><dt><code>offset("rgb")</code></dt><dd>Adds an <code>Int</code> parameter named <code>rgbOffset</code>. Blood receives the elements from there to the end of the array. It works for slices that Blood only reads.</dd></div>
+      <div><dt><code>jvmCritical(maxBytes = 4096)</code></dt><dd>Asks the JVM for direct access to the arrays of a call, up to this total size. The JVM can delay garbage collection for every thread until the call returns. Use it only for a short function that you measured, and that never blocks or calls the JVM. Android and Kotlin/Native ignore it.</dd></div>
+    </dl>
+  </section>
+  <section id="phones">
+    <h2>Android and iOS targets</h2>
+    <p>Apply the Android plugin <code>com.android.kotlin.multiplatform.library</code>, then add the targets. Marrow puts the libraries into the AAR and the framework.</p>
+    <figure class="file kotlin"><figcaption>build.gradle.kts</figcaption><pre tabindex="0"><code>kotlin {
+    android {
+        namespace = "com.example.starter"
+        compileSdk = 36
+        minSdk = 28
+    }
+    iosArm64()
+    iosSimulatorArm64()
+}</code></pre></figure>
+  </section>
+  <section id="host-tests">
+    <h2>Android host tests</h2>
+    <p>Host tests run on your Mac, so they load the macOS library. Marrow does this for its own module. Apply a second plugin in each other Android module whose host tests reach Blood.</p>
+    <figure class="file kotlin"><figcaption>app/build.gradle.kts</figcaption><pre tabindex="0"><code>plugins {
+    id("com.android.application")
+    id("dev.staticvar.marrow.host-test")
+}</code></pre></figure>
+  </section>
+  <section id="outside">
+    <h2>Properties and variables</h2>
+    <p>Use these for one computer or one build. A setting in the build script comes first.</p>
+    <dl class="entries">
+      <div><dt><code>marrow.ndkVersion</code></dt><dd>Gradle property. The Android NDK version.</dd></div>
+      <div><dt><code>marrow.jdkHome</code></dt><dd>Gradle property. The home directory of a JDK, relative to the settings directory.</dd></div>
+      <div><dt><code>marrow.toolchainArchive</code></dt><dd>Gradle property. The path of a downloaded archive of the locked Blood release. Marrow installs it and downloads nothing.</dd></div>
+      <div><dt><code>BLOOD_OFFLINE</code></dt><dd>Environment variable. Set it to <code>1</code> to stop downloads. The Gradle option <code>--offline</code> does the same.</dd></div>
+      <div><dt><code>BLOOD_LLVM_BIN</code></dt><dd>Environment variable. The default for <code>llvmBin</code>.</dd></div>
+      <div><dt><code>BLOOD_CACHE_DIR, BLOOD_CACHE_MAX_GB, BLOOD_JOBS, BLOOD_PKG_CACHE, BLOOD_PKG_OFFICIAL_REPO</code></dt><dd>Environment variables. Marrow passes these five to Blood and removes the others. If <code>BLOOD_TOOLCHAIN</code> asks for another version, the build stops.</dd></div>
+    </dl>
+  </section>
+  <section id="tasks">
+    <h2>Tasks</h2>
+    <p>Gradle runs these when a Kotlin target needs them. Other targets have their own name at the end, such as <code>buildBloodIos</code>. With several packages, the package comes before it, such as <code>buildBloodAudioInputJvm</code>.</p>
+    <dl class="entries">
+      <div><dt><code>buildBloodJvm</code></dt><dd>Builds the Blood library and its C header for one target.</dd></div>
+      <div><dt><code>generateMarrowBindings</code></dt><dd>Writes the Kotlin and C sources that all targets share.</dd></div>
+      <div><dt><code>checkMarrowBindingsJvm</code></dt><dd>Stops the build if this target doesn’t export what the shared Kotlin code calls.</dd></div>
+      <div><dt><code>linkJniJvm</code></dt><dd>Links the JNI adapter. Only the JVM and Android need it.</dd></div>
+    </dl>
+  </section>
+  <section id="errors">
+    <h2>Exceptions</h2>
+    <p>A call into Blood can throw these in Kotlin.</p>
+    <dl class="entries">
+      <div><dt><code>ArithmeticException</code></dt><dd>Blood trapped. The message has the code, the reason and the exported function.</dd></div>
+      <div><dt><code>IllegalArgumentException</code></dt><dd>An offset is outside its array, or one array is an output and also another argument.</dd></div>
+      <div><dt><code>CharacterCodingException</code></dt><dd>A <code>String</code> or a returned text is not valid Unicode.</dd></div>
+      <div><dt><code>IllegalStateException</code></dt><dd>A function with <code>textTransform()</code> returned a longer text than its output holds.</dd></div>
+      <div><dt><code>UnsatisfiedLinkError</code></dt><dd>The JVM library started on a system other than macOS on Apple silicon.</dd></div>
+    </dl>
+  </section>
+  <section id="messages">
+    <h2>Build messages</h2>
+    <p>Each message names what stopped the build. These are the common ones.</p>
+    <dl class="entries messages">
+      <div><dt><code>probe_half: Marrow does not support the result 'blood_f16'. Add exclude("probe_half")</code></dt><dd>Exclude the export, or give it a type from the <a href="index.html#types">type table</a>.</dd></div>
+      <div><dt><code>Kotlin function name 'aB' repeated in 'demo' for demo_a__b, demo_a_b. Set another kotlinName for all but one</code></dt><dd>Two exports would get the same Kotlin name. Rename one with <code>kotlinName</code>.</dd></div>
+      <div><dt><code>The Blood exports of 'probe' differ between targets</code></dt><dd>Export the same functions for every target, or exclude the ones that differ.</dd></div>
+      <div><dt><code>Marrow 0.0.28-0.3.0 is locked to Blood 0.0.28</code></dt><dd>Something asks for another compiler. The message names the file or variable. Change it to <code>0.0.28</code> or remove it.</dd></div>
+      <div><dt><code>Marrow needs the Android NDK 30.0.16248370 for the Android library</code></dt><dd>Run <code>sdkmanager "ndk;30.0.16248370"</code>, or set <code>ndkVersion</code> to an NDK that you have.</dd></div>
+      <div><dt><code>Install a full JDK or set marrow.jdkHome</code></dt><dd>Some JDKs, such as the one in Android Studio, have no JNI headers. Install a full JDK.</dd></div>
+      <div><dt><code>Marrow does not support the Kotlin target 'mingwX64'</code></dt><dd>Remove the target from this module. Marrow supports <a href="index.html#targets">seven targets</a>.</dd></div>
+    </dl>
+  </section>
+</main>
+</div>
+<footer>
+  <p><a href="index.html">Marrow</a> 0.3.0 has an MIT license.</p>
+  <ul>
+    <li><a href="index.html#setup">Set up Marrow</a></li>
+    <li><a href="docs/index.html">Marrow docs</a></li>
+    <li><a href="https://github.com/static-var/Marrow">Marrow on GitHub</a></li>
+    <li><a href="https://github.com/anomalyco/blood">Blood on GitHub</a></li>
+  </ul>
+  <p class="fonts">The type is <a href="fonts/familjen-grotesk-OFL.txt">Familjen Grotesk</a> and <a href="fonts/jetbrains-mono-OFL.txt">JetBrains Mono</a>.</p>
+</footer>
+</body>
+</html>
