@@ -1,0 +1,26 @@
+/// Prints the HTML of the demos for index.html, one demo in each line.
+namespace demos.page
+
+pub fn main() fails { std.sys.IoError } {
+    let shown: [demos.Demo; 3] = [.Temperature, .Text, .Volume(notes())]
+    provide { std.sys.Host } {
+        for demo in shown {
+            let html = web.render_html { v => v.mount(demos.app().with(demo.clone()), src: "wasm/demos.wasm", boot: .Manual) }
+            std.sys.Stdio.write_out("$html\n")?
+        }
+    }
+}
+
+/// Three short notes, made up for this page.
+priv fn notes() -> Vec<u8> {
+    let pcm: Vec<u8> = []
+    let notes: [(f64, f64); 3] = [(31000.0, 2.35), (24500.0, 1.9), (28500.0, 2.8)]
+    for (loudness, pitch) in notes {
+        for i in 0..50u64 {
+            let at = i.to_f64()
+            let sample = std.f64.round(loudness * std.f64.sin(at / pitch) * std.f64.exp(-at / 26.0)).to_i16()
+            pcm.push_u16_le(sample.to_u16())
+        }
+    }
+    pcm
+}

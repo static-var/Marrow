@@ -1,0 +1,50 @@
+/// The three packages of the audio sample behind a volume slider.
+namespace demos.volume
+
+pub fn draw(pcm: [u8], percent: i64, live: bool, mut v: web.View<demos.Edit>) {
+    let kept = ""
+    let limited = ""
+    let samples = prepare_playback(pcm, percent.to_i32())
+    for i in 0..samples.len() {
+        let at_limit = samples[i] == std.i16.MAX || samples[i] == std.i16.MIN
+        if at_limit { limited.push(bar(i, samples[i])) } else { kept.push(bar(i, samples[i])) }
+    }
+    v.cls("div", "wave") { v =>
+        v.el("svg", id: "wave", role: "img") { v =>
+            v.attr("viewBox", "0 0 1200 300")
+            v.attr("preserveAspectRatio", "none")
+            v.attr("aria-labelledby", "wave-state")
+            v.cls("path", "kept") { v => v.attr("d", kept) }
+            v.cls("path", "limited") { v => v.attr("d", limited) }
+        }
+        v.cls("div", "control") { v =>
+            demos.draw_label(mut v, "gain", "Volume")
+            demos.draw_slider(mut v, "gain", demos.Range { min: 0, max: 200, step: 5 }, percent, "$percent percent", live)
+            demos.draw_output(mut v, "gain-out", "gain", "$percent%")
+        }
+        v.p(id: "wave-state") { v =>
+            if !limited.is_empty() {
+                v.text("Red samples passed the 16-bit range, so ")
+                v.cls_text("code", "", "audio_player")
+                v.text(" set them to its limit.")
+            } else {
+                v.text(if percent == 0 { "Every sample is 0." } else { "Every sample fits in the 16-bit range." })
+            }
+        }
+    }
+}
+
+/// The calls of `preparePlayback` in Playback.kt.
+priv fn prepare_playback(pcm: [u8], gain_percent: i32) -> Vec<i16> {
+    let samples = Vec.filled<i16>(audio_input.count_samples(pcm).to_u64(), 0)
+    audio_decoder.decode_pcm16(pcm, mut samples)
+    audio_player.apply_gain(mut samples, gain_percent)
+    samples
+}
+
+/// A line from the middle of the drawing. A sample at the limit is 142 units tall, and one near 0 stays visible.
+priv fn bar(index: u64, sample: i16) -> str {
+    let tenths = sample.to_i64() * 1420 / 32768
+    let y = 1500 - if sample < 0 { std.num.min(tenths, -15) } else { std.num.max(tenths, 15) }
+    "M${index * 8 + 4} 150V${y / 10}.${y % 10}"
+}

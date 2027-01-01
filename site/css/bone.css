@@ -1,0 +1,21 @@
+/* Written by art/render.mjs. The slices of the bone, as shares of the exploded view. */
+.bone { --bone-ratio: 2896 / 1354; }
+.bone > .s0 { left: 0.000%; top: 32.066%; width: 21.688%; aspect-ratio: 628 / 920; --in-x: 18.452cqw; --in-y: -3.424cqw; }
+.bone > .s1 { left: 14.508%; top: 31.842%; width: 17.820%; aspect-ratio: 516 / 764; --in-x: 12.301cqw; --in-y: -2.282cqw; }
+.bone > .s2 { left: 28.015%; top: 36.121%; width: 15.955%; aspect-ratio: 462 / 473; --in-x: 6.151cqw; --in-y: -1.141cqw; }
+.bone > .s3 { left: 41.038%; top: 31.171%; width: 15.403%; aspect-ratio: 446 / 432; --in-x: 0.000cqw; --in-y: 0.000cqw; }
+.bone > .s4 { left: 53.578%; top: 25.851%; width: 15.679%; aspect-ratio: 454 / 433; --in-x: -6.151cqw; --in-y: 1.141cqw; }
+.bone > .s5 { left: 65.738%; top: 15.362%; width: 17.095%; aspect-ratio: 495 / 629; --in-x: -12.301cqw; --in-y: 2.282cqw; }
+.bone > .s6 { left: 77.310%; top: 0.000%; width: 22.690%; aspect-ratio: 657 / 888; --in-x: -18.452cqw; --in-y: 3.424cqw; }
+.bone > .shadow { left: -30.288%; top: -35.540%; width: 161.164%; }
+/* On phones the bone stands upright. x and y change places. */
+@media (max-width: 760px) {
+  .bone { --bone-ratio: 1354 / 2896; }
+  .bone > .s0 { left: 32.066%; top: 0.000%; width: 67.934%; aspect-ratio: 920 / 628; --in-x: -7.320cqw; --in-y: 39.453cqw; --wide: 68.261%; }
+  .bone > .s1 { left: 31.842%; top: 14.508%; width: 56.414%; aspect-ratio: 764 / 516; --in-x: -4.880cqw; --in-y: 26.302cqw; --wide: 67.539%; }
+  .bone > .s2 { left: 36.121%; top: 28.015%; width: 34.927%; aspect-ratio: 473 / 462; --in-x: -2.440cqw; --in-y: 13.151cqw; --wide: 97.674%; }
+  .bone > .s3 { left: 31.171%; top: 41.038%; width: 31.899%; aspect-ratio: 432 / 446; --in-x: 0.000cqw; --in-y: 0.000cqw; --wide: 103.241%; }
+  .bone > .s4 { left: 25.851%; top: 53.578%; width: 31.973%; aspect-ratio: 433 / 454; --in-x: 2.440cqw; --in-y: -13.151cqw; --wide: 104.850%; }
+  .bone > .s5 { left: 15.362%; top: 65.738%; width: 46.446%; aspect-ratio: 629 / 495; --in-x: 4.880cqw; --in-y: -26.302cqw; --wide: 78.696%; }
+  .bone > .s6 { left: 0.000%; top: 77.310%; width: 65.571%; aspect-ratio: 888 / 657; --in-x: 7.320cqw; --in-y: -39.453cqw; --wide: 73.986%; }
+}

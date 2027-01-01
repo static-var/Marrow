@@ -1,0 +1,15 @@
+/// The demos of index.html. build.mjs copies the samples next to this package.
+Package {
+    name: "demos"
+    caps: [.Stdio]
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "web" }
+        Dep { name: "starter" }
+        // Its `words_each` calls C. The demos don't use that function.
+        Dep { name: "words", allow_ffi: true }
+        Dep { name: "audio_input" }
+        Dep { name: "audio_decoder" }
+        Dep { name: "audio_player" }
+    ]
+}

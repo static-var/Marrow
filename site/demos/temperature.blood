@@ -1,0 +1,40 @@
+/// The starter sample behind a slider.
+namespace demos.temperature
+
+pub fn draw(celsius: i64, live: bool, mut v: web.View<demos.Edit>) {
+    let shown = with_minus("$celsius")
+    // A whole degree Celsius never needs more than one decimal in Fahrenheit, but its f64 can be -36.400000000000006.
+    let fahrenheit = with_minus(std.text.fmt_f64_fixed(starter.celsius_to_fahrenheit(celsius.to_f64()), 1))
+    v.cls("div", "thermometer") { v =>
+        v.cls("p", "reading in") { v =>
+            demos.draw_output(mut v, "celsius-out", "celsius", shown)
+            v.text(" °C")
+        }
+        v.cls("div", "tube") { v =>
+            demos.draw_label(mut v, "celsius", "Temperature in degrees Celsius", "hidden")
+            demos.draw_slider(mut v, "celsius", demos.Range { min: -40, max: 100, step: 1 }, celsius,
+                "$shown degrees Celsius is $fahrenheit degrees Fahrenheit", live)
+            v.div(class: "ticks", decorative: true) { v =>
+                draw_tick(mut v, "0", "−40")
+                draw_tick(mut v, "28.571", "0")
+                draw_tick(mut v, "100", "100")
+            }
+        }
+        v.cls("p", "reading out") { v =>
+            demos.draw_output(mut v, "fahrenheit-out", "celsius", fahrenheit)
+            v.text(" °F")
+        }
+    }
+}
+
+/// `number` with a minus sign in place of the hyphen.
+priv fn with_minus(number: str) -> str {
+    if number.starts_with("-") { "−${number[1..]}" } else { number.clone() }
+}
+
+priv fn draw_tick(mut v: web.View<demos.Edit>, percent: str, text: str) {
+    v.span { v =>
+        v.attr("style", "--at: $percent")
+        v.text(text)
+    }
+}

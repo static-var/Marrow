@@ -1,0 +1,87 @@
+/// The demos of index.html. Each one is a control and the results of the sample code behind it.
+/// The same `draw` makes the HTML in the page and, once this module runs in the browser, every change to it.
+namespace demos
+
+/// One element of the page. The page passes it in `data-bw-props`.
+@derive(Default, web.Wire)
+pub enum Demo {
+    @std.Default(default)
+    Temperature
+    Text
+    /// 16-bit samples as little-endian PCM.
+    Volume(Vec<u8>)
+}
+
+pub struct State {
+    pub demo: Demo
+    /// The value of the control, as the browser reports it.
+    pub value: str
+    /// False in the HTML of the page. Its control has no code behind it, so it is disabled.
+    pub live: bool
+}
+
+/// The visitor changed the control to `value`.
+pub struct Edit { pub value: str }
+
+pub fn app() -> web.App<State, Edit, Demo> {
+    web.App.from<State, Edit, Demo>("demo", start, draw, on).on_mount { s, _env, _cmds => s.live = true }
+}
+
+priv fn start(move demo: Demo) -> State {
+    let value = match demo {
+        .Temperature => "37",
+        .Text => "  Blood   says  héllo to  Kotlin 👋 ",
+        .Volume(_) => "150",
+    }
+    State { demo: move demo, value: value.clone(), live: false }
+}
+
+priv fn on(mut s: State, move edit: Edit, mut _cmds: web.Cmds<Edit>) { s.value = move edit.value }
+
+priv fn draw(s: State, mut v: web.View<Edit>) {
+    match s.demo {
+        .Temperature => demos.temperature.draw(whole(s.value), s.live, mut v),
+        .Text => demos.text.draw(s.value, s.live, mut v),
+        .Volume(pcm) => demos.volume.draw(pcm, whole(s.value), s.live, mut v),
+    }
+}
+
+/// The value of a slider. A browser always reports a whole number here, because the steps are whole.
+priv fn whole(value: str) -> i64 { std.num.parse_i64(value) ?? 0 }
+
+@derive(Copy)
+pub struct Range { pub min: i64, pub max: i64, pub step: i64 }
+
+pub fn draw_slider(mut v: web.View<Edit>, id: str, range: Range, value: i64, spoken: str, live: bool) {
+    v.el("input", id: id, disabled: !live) { v =>
+        v.attr("type", "range")
+        v.attr("min", "${range.min}")
+        v.attr("max", "${range.max}")
+        v.attr("step", "${range.step}")
+        v.attr("autocomplete", "off")
+        v.attr("aria-valuetext", spoken)
+        // The filled part of the track ends below the thumb, which is 2.75rem wide and never leaves the track.
+        v.attr("style", "--fill: calc(1.375rem + (100% - 2.75rem) * ${value - range.min} / ${range.max - range.min})")
+        v.value("$value")
+        v.on(web.INPUT) { ev => .Some(Edit { value: ev.value.clone() }) }
+    }
+}
+
+pub fn draw_label(mut v: web.View<Edit>, control: str, text: str, class: str = "") {
+    v.label(class: class) { v =>
+        v.attr("for", control)
+        v.text(text)
+    }
+}
+
+pub fn draw_output(mut v: web.View<Edit>, id: str, control: str, text: str) {
+    v.el("output", id: id) { v =>
+        v.attr("for", control)
+        v.text(text)
+    }
+}
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.host.dispatch_bare(app(), op, h, arg, input, mut out)
+}

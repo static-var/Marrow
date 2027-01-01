@@ -1,187 +1,220 @@
-/* Loads after ../site.css, which has the colors, the type and the base styles. */
-:root {
-  --side: max(clamp(1.25rem, 3.8vw, 5rem), (100vw - 80rem) / 2);
-  --notch: .6rem;
-  scroll-padding-top: 2rem;
-}
-body { font-size: clamp(1.0625rem, 1rem + .2vw, 1.1875rem); line-height: 1.6; }
+/* Loads after ../css/site.css, which has the colors, the type, the menu, the code panels and the footer. */
+html { scroll-behavior: auto; scroll-padding-block-start: 1.75rem; }
 
-.masthead { padding: 1.4rem var(--side); }
-.masthead nav { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 2rem; }
-.masthead nav div { display: flex; gap: 0 1.35rem; }
-.masthead a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.masthead div a { font-size: 1.0625rem; font-weight: 500; text-decoration-color: transparent; }
-.masthead a:is(:hover, :focus-visible, [aria-current]) { text-decoration-color: var(--fire); }
-.masthead [aria-current] { font-weight: 650; text-decoration-thickness: 2px; }
+/* Every panel has the same inner edge and corner. On a phone it goes from one side of the screen to the other. */
+.docs { --edge: 1.5rem; --bleed: 0rem; --round: .7rem; --tint: rgb(255 255 255 / .27); --quiet: rgb(37 35 32 / .78); --code: clamp(.875rem, .4375rem + .625vw, 1.0625rem); }
+.docs > header { padding-block-end: clamp(1.75rem, 4vw, 4.5rem); }
+.docs .columns { align-items: start; font-size: clamp(1.0625rem, 1rem + .2vw, 1.25rem); line-height: 1.55; }
+.docs main { container: text / inline-size; min-inline-size: 0; max-inline-size: 62rem; overflow-wrap: break-word; }
 
-.layout {
-  display: grid;
-  grid-template-columns: 14rem minmax(0, 54rem);
-  gap: clamp(2.5rem, 6vw, 6rem);
-  align-items: start;
-  padding: clamp(1.5rem, 4vw, 3.5rem) var(--side) clamp(5rem, 9vw, 8rem);
-}
+/* ---------- contents */
 
-.contents { position: sticky; top: 1rem; max-height: calc(100svh - 2rem); overflow-y: auto; font-size: 1rem; line-height: 1.35; }
-.contents a { display: block; padding: .4rem .5rem .4rem 1rem; text-decoration: none; }
+.contents { position: sticky; inset-block-start: 1.25rem; max-inline-size: 18rem; max-block-size: calc(100svh - 2.5rem); margin-inline-start: -.8rem; overflow-y: auto; scrollbar-width: thin; font-size: 1rem; line-height: 1.3; }
+.contents summary { display: none; }
+.contents a { display: block; padding: .4em .8rem; border-radius: .55rem; text-decoration: none; overflow-wrap: anywhere; hyphens: auto; }
+.contents a:hover { text-decoration: underline; }
 .contents a:focus-visible { outline-offset: -3px; }
-.contents > ol > li > a { font-weight: 630; }
-.contents > ol > li + li { margin-top: .6rem; }
-.contents ol ol a { padding-block: .28rem; color: var(--soft); font-size: .9375rem; }
-.contents a:hover { color: var(--ink); text-decoration: underline 2px var(--fire); }
-.contents a[aria-current] { color: var(--ink); box-shadow: inset 4px 0 var(--fire); font-weight: 630; }
+.contents details > ol > li > a { font-weight: 560; }
+.contents details > ol > li + li { margin-block-start: .35rem; }
+.contents ol ol a { padding: .3em .8rem .3em 1.7rem; color: var(--quiet); font-size: .9375rem; }
+.contents a[aria-current] { color: var(--ink); background: var(--bone); }
 
-main > section { display: grid; gap: 1.2rem; padding: clamp(4rem, 7vw, 6rem) 0 0; }
-main > section > * { min-width: 0; }
-main :is(p, .list, dd) { max-width: 42em; }
-main :is(h2, h3, h4) a { text-decoration: none; }
-main :is(h2, h3) a:hover { text-decoration: underline 2px var(--fire); }
-main code { overflow-wrap: break-word; }
-main pre code { overflow-wrap: normal; }
-.title { display: grid; gap: 1.2rem; }
-.title h1 { font-size: clamp(2.3rem, 1.5rem + 3vw, 4rem); line-height: 1.02; letter-spacing: -.02em; }
-.title .lead { max-width: 36em; }
-.preview { padding-left: 1rem; border-left: 4px solid var(--fire); }
-main h2 { font-size: clamp(1.8rem, 1.4rem + 1.5vw, 2.6rem); }
-main h3 { margin-top: 2rem; }
-.steps h4, .aside h4 { font: 630 1.125em/1.3 "Public Sans", system-ui, sans-serif; }
+/* ---------- text */
 
-.list { display: grid; gap: .55rem; }
-.list li { position: relative; padding-left: 1.4rem; }
-.list li::before { content: ""; position: absolute; top: .58em; left: 0; width: .5rem; height: .5rem; background: var(--fire); }
+.docs main > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; scroll-margin-block-start: 0; }
+.docs section > p { margin: 0; }
+.docs section :is(p, .list) { max-inline-size: 36em; text-wrap: pretty; }
+.docs main code { overflow-wrap: anywhere; font-weight: 400; }
+.docs strong { font-weight: 600; }
+.docs h1 { margin: 0; font-size: clamp(min(2.5rem, 12vw), 4.1vw, 5rem); line-height: 1; text-wrap: balance; }
+.docs h2 { font-size: clamp(min(1.875rem, 12vw), 2.95vw, 3.25rem); }
+.docs h3 { margin-block-start: clamp(1.75rem, 2.6vw, 2.75rem); }
+.docs h4 { margin: 0; font-size: 1.15em; font-weight: 560; letter-spacing: -.01em; line-height: 1.25; text-wrap: balance; }
+.docs :is(h2, h3) > a { text-decoration: none; }
+.docs :is(h2, h3) > a:is(:hover, :focus-visible) { text-decoration: underline; }
 
-.code h5 { align-self: center; margin: 0; padding: .6rem 1.25rem; font: 600 .875rem/1.5 var(--mono); overflow-wrap: anywhere; }
-.code h5 ~ pre { padding-top: .5rem; }
-.code :is(h4, h5) ~ .copy { grid-area: 1 / 2; }
-.code pre { font-size: clamp(.8125rem, .75rem + .2vw, .9375rem); }
-.code pre:focus-visible { outline-offset: -3px; }
-.copy { min-width: 6rem; }
-.copy:focus-visible { outline-offset: -4px; }
-.command { color: #fff; background: var(--ink); }
-.command pre { grid-column: 1; }
-.command .copy { grid-column: 2; align-self: stretch; color: #fff; background: var(--mark); }
-.command .copy:hover { color: var(--ink); background: #fff; box-shadow: inset 0 0 0 2px var(--ink); }
-.command :focus-visible { outline-color: #fff; }
+.title { display: grid; gap: 1.35rem; padding-block-end: clamp(3.25rem, 6vw, 6rem); }
+.title > .lead { font-size: 1.15em; line-height: 1.45; }
+.preview { inline-size: fit-content; margin-inline: var(--bleed); padding: .8em var(--edge) .9em; border-radius: var(--round); background: var(--tint); font-size: .9375em; line-height: 1.45; text-wrap: pretty; }
 
-.aside { display: grid; gap: .8rem; padding: 1.4rem; background: #e3e8e6; }
-.aside > * { min-width: 0; }
+.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; padding-inline-start: 1.15em; list-style: disc; }
+.list > li::marker { color: rgb(37 35 32 / .5); }
 
-.tree { padding: 1.2rem 1.25rem; background: #fff; font: .9375rem/1.4 var(--mono); }
-.tree ul { padding-left: .55rem; }
-.tree li { position: relative; padding: .22rem 0 .22rem 1.5rem; }
-.tree li::before { content: ""; position: absolute; top: 0; left: 0; width: 1rem; height: .92rem; border: solid var(--line); border-width: 0 0 2px 2px; }
-.tree li:not(:last-child)::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; border-left: 2px solid var(--line); }
-.tree a { font-weight: 650; }
+/* ---------- code: bone for Kotlin, red for Blood, ink for commands */
 
-.steps { counter-reset: step; display: grid; gap: 2.8rem; margin-top: 1.2rem; }
-.steps > li { counter-increment: step; position: relative; display: grid; gap: .9rem; min-width: 0; padding-left: 3.6rem; }
-.steps > li > * { min-width: 0; }
-.steps > li::before {
-  content: counter(step);
-  position: absolute;
-  top: -.25rem;
-  left: 0;
-  display: grid;
-  place-content: center;
-  width: 2.2rem;
-  height: 2.2rem;
-  color: #fff;
-  background: var(--ink);
-  font-size: 1rem;
-  font-weight: 650;
-  clip-path: polygon(var(--notch) 0, 100% 0, 100% calc(100% - var(--notch)), calc(100% - var(--notch)) 100%, 0 100%, 0 var(--notch));
-}
+/* The copy button goes to its own line if it has no space beside the name of the file or the command. */
+.docs .file { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1rem; margin-inline: var(--bleed); padding-inline: var(--edge) .7rem; border-radius: var(--round); }
+.docs .file > figcaption { flex: 1 1 10rem; padding: .7rem 0 0; }
+.docs .file > .copy { position: static; margin-block-start: .7rem; }
+.docs .file > pre { flex: none; inline-size: calc(100% + var(--edge) + .7rem); margin-inline: calc(-1 * var(--edge)) -.7rem; padding: .7rem var(--edge) 1.35rem; font-size: var(--code); }
+.docs .file > pre:first-child { padding-block-start: 1.35rem; }
+.docs pre:focus-visible { outline-offset: -3px; }
+.docs .copy { min-inline-size: 5rem; }
+.docs mark { color: var(--blood); background: rgb(161 25 20 / .1); box-shadow: 0 0 0 .2em rgb(161 25 20 / .1); }
 
-.facts { margin: .6rem 0; font-size: 1rem; line-height: 1.5; }
-.facts :is(th, td) { padding: .8rem 1.5rem .8rem 0; }
-.facts :is(th, td):last-child { padding-right: 0; }
-.facts tbody th { width: 30%; font-weight: 600; }
-.facts td:nth-child(2) { width: 28%; }
+.docs .command { align-items: start; gap: .5rem 1rem; margin-inline: var(--bleed); padding: .7rem .7rem .7rem var(--edge); border-radius: var(--round); }
+.docs .command > pre { flex: 1 1 11rem; padding-block: .55rem; font-size: var(--code); line-height: 1.65; }
+.docs .command > .copy { flex: none; }
 
-/* Each part of the symbol keeps its column, so the reader can follow it down. */
-.rename { display: grid; gap: 1.6rem; margin: 1rem 0 1.4rem; padding: clamp(1.25rem, 3vw, 2.25rem); background: #fff; }
-.rename ol { counter-reset: rename; display: grid; gap: 1.5rem; }
-.rename li { counter-increment: rename; display: grid; gap: .55rem; }
-.rename li p { font-size: 1rem; line-height: 1.4; }
-.rename li p::before { content: counter(rename) ". "; font-weight: 650; }
+.aside { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; margin: .5rem var(--bleed) 0; padding: 1.35rem var(--edge) 1.5rem; border-radius: var(--round); background: var(--tint); }
+
+.folder { --indent: min(1.5em, 6cqi); max-inline-size: 38rem; margin-inline: var(--bleed); padding: 1rem var(--edge) 1.15rem; border-radius: var(--round); background: var(--tint); font: var(--code)/1.9 var(--mono); overflow-wrap: anywhere; }
+.folder > ul { padding-inline-start: var(--indent); }
+.folder ul ul { margin-inline-start: .3em; padding-inline-start: var(--indent); border-inline-start: 1px solid rgb(37 35 32 / .22); }
+.folder .blood { color: var(--blood); }
+
+/* The numbers hang in the space before the text. */
+.steps { counter-reset: step; display: grid; gap: clamp(2.5rem, 4vw, 4rem); margin-block-start: 1.5rem; list-style: decimal; }
+.steps > li { counter-increment: step; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.steps h4 { position: relative; }
+.steps h4::before { content: counter(step); position: absolute; inset-inline-end: calc(100% + .7em); }
+
+/* ---------- tables */
+
+.docs table { inline-size: calc(100% - 2 * var(--bleed)); margin-inline: var(--bleed); border-collapse: separate; border-spacing: 0 2px; font-size: .9375em; line-height: 1.45; }
+.docs :is(th, td) { padding: .8rem 1.25rem .9rem 0; font-weight: inherit; text-align: start; vertical-align: top; }
+.docs :is(th, td):where(:first-child) { padding-inline-start: var(--edge); }
+.docs thead th { padding-block: 0 .45rem; font-size: .9em; white-space: nowrap; }
+.docs tbody > tr > * { background: var(--tint); }
+.docs :is(th, td) > code { overflow-wrap: break-word; }
+.docs tbody > :first-child > :first-child { border-start-start-radius: var(--round); }
+.docs tbody > :first-child > :last-child { border-start-end-radius: var(--round); }
+.docs tbody > :last-child > :first-child { border-end-start-radius: var(--round); }
+.docs tbody > :last-child > :last-child { border-end-end-radius: var(--round); }
+
+/* ---------- from a symbol to a name: each part keeps its column, so the reader can follow it down */
+
+.rename { container-type: inline-size; margin: .75rem var(--bleed); padding: 1.6rem var(--edge); border-radius: var(--round); background: var(--tint); }
+.rename > ol { counter-reset: rename; display: grid; gap: 1.5rem; list-style: decimal; }
+.rename li { counter-increment: rename; display: grid; gap: .6rem; }
+.rename li > p::before { content: counter(rename) ". "; }
 .rename li > code {
-  --pad: .35em;
+  --pad: .5em;
   display: grid;
   grid-template-columns: calc(8ch + 2 * var(--pad)) calc(8ch + 2 * var(--pad)) calc(3ch + 2 * var(--pad)) calc(10ch + 2 * var(--pad));
-  font-size: clamp(.68rem, 3.5vw, 1.625rem);
+  gap: 2px;
+  font-size: min(1.375rem, 4.6cqi);
   line-height: 1.3;
 }
-.rename li > code > * { padding: .35em var(--pad); background: #e3e8e6; }
-.rename .library { background: var(--fire); font-weight: 650; clip-path: polygon(.4em 0, 100% 0, 100% 100%, 0 100%, 0 .4em); }
-.rename li > code > del { color: var(--soft); background: none; text-decoration: line-through 2px var(--mark); }
-.rename .result > * { color: #fff; background: var(--ink); }
+.rename li > code > * { padding: .45em var(--pad); color: var(--bone); background: var(--blood); white-space: nowrap; }
+.rename li > code > :first-child { border-start-start-radius: .4em; border-end-start-radius: .4em; }
+.rename li > code > :last-child { border-start-end-radius: .4em; border-end-end-radius: .4em; }
+.rename li > code > del { color: var(--quiet); background: none; text-decoration-thickness: 2px; }
+.rename .result > * { color: var(--ink); background: var(--bone); }
 .rename .result > :first-child { grid-column: 2; }
-.rename .result > :last-child { clip-path: polygon(0 0, 100% 0, 100% calc(100% - .4em), calc(100% - .4em) 100%, 0 100%); }
-.rename b { font-weight: 750; text-decoration: underline 2px var(--fire); text-underline-offset: .2em; }
-.rename figcaption { padding: 1.2rem 0 0; border-top: 1px solid var(--line); color: var(--ink); }
-.rename figcaption code { overflow-wrap: anywhere; }
-
-.matches { display: grid; gap: 1rem; }
-.matches li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem 2px; }
-.matches p:not(:last-child) { max-width: none; padding: .9rem 1rem; background: #fff; }
-.matches p:not(:last-child) code { display: block; font-weight: 650; overflow-wrap: anywhere; }
-.matches span { display: block; margin-top: .2rem; color: var(--soft); font-size: .9375rem; }
-.matches p:first-child { box-shadow: inset 4px 0 var(--fire); }
-.matches p:last-child { grid-column: 1 / -1; margin-bottom: 1rem; }
-
-.versus { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-.versus .code { align-content: start; }
-
-.problems { display: grid; margin-top: .6rem; }
-.problems > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: .4rem 2rem; padding: 1.2rem 0; border-top: 1px solid var(--line); }
-.problems dt { font-size: 1rem; line-height: 1.5; text-wrap: wrap; overflow-wrap: anywhere; }
-.problems dd { margin: 0; font-size: 1.0625rem; line-height: 1.5; }
-.problems .code { margin-top: .8rem; }
-
-.more ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem 2.5rem; margin-top: .8rem; }
-.more li > a { font-size: 1.125em; font-weight: 630; text-decoration: underline 2px var(--fire); }
-.more li p { font-size: 1rem; line-height: 1.5; }
-
-@media (max-width: 1000px) {
-  :root { scroll-padding-top: 4.5rem; }
-  .masthead { padding-bottom: .4rem; }
-  .layout { display: block; padding-top: 0; }
-  .contents {
-    z-index: 2;
-    top: 0;
-    max-height: none;
-    margin-inline: calc(var(--side) * -1);
-    padding-inline: calc(var(--side) - .6rem);
-    overflow: auto hidden;
-    background: var(--paper);
-    border-bottom: 1px solid var(--line);
-    scrollbar-width: none;
-  }
-  .contents::-webkit-scrollbar { display: none; }
-  .contents > ol { display: flex; width: max-content; }
-  .contents > ol > li + li { margin: 0; }
-  .contents > ol > li > a { display: flex; align-items: center; min-height: 3rem; padding: 0 .6rem; font-weight: 550; white-space: nowrap; }
-  .contents ol ol { display: none; }
-  .contents a[aria-current] { box-shadow: none; }
-  .contents > ol > li:has([aria-current]) > a { box-shadow: inset 0 -4px var(--fire); }
-  main { padding-top: 2rem; }
+.rename b { color: var(--blood); font-weight: inherit; }
+.rename > figcaption { margin-block-start: 1.6rem; }
+@container (inline-size > 46rem) {
+  .rename li { grid-template-columns: minmax(0, 1fr) auto; gap: 2.5rem; align-items: center; }
 }
-@media (max-width: 640px) {
-  .masthead nav { display: block; }
-  .masthead nav div { justify-content: space-between; gap: 0 .75rem; }
-  .steps > li { padding-left: 0; }
-  .steps > li::before { position: static; }
-  .facts thead { position: absolute; clip-path: inset(50%); }
-  .facts :is(tbody, tr, th, td) { display: block; }
-  .facts tr { padding: .9rem 0; border-top: 1px solid var(--line); }
-  .facts :is(th, td) { width: auto !important; padding: .1rem 0; border: 0; }
-  .facts td:nth-child(2) { color: var(--soft); }
-  .matches li, .versus, .problems > div, .more ul { grid-template-columns: minmax(0, 1fr); }
-  .matches li { gap: 2px; }
-  .matches p:last-child { margin-top: .6rem; }
+@container (inline-size < 14em) {
+  .rename li > code { display: flex; flex-wrap: wrap; font-size: 1em; }
+}
+
+/* ---------- pairs of names */
+
+.matches { display: grid; gap: 2rem; margin-block: .5rem; }
+.matches > li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 2px; }
+.docs .matches p:not(:last-child) { max-inline-size: none; padding: .9rem 1rem 1rem var(--edge); }
+.matches .blood { color: var(--bone); background: var(--blood); }
+.matches .kotlin { background: var(--bone); }
+.matches p:first-child { border-radius: var(--round) 0 0 var(--round); }
+.matches p:nth-child(2) { border-radius: 0 var(--round) var(--round) 0; }
+.matches p:last-child { grid-column: 1 / -1; }
+.matches p:not(:last-child) > code { display: block; font-size: var(--code); }
+.matches .blood > code { color: rgb(244 237 223 / .8); }
+.matches .blood b { color: var(--bone); }
+.matches b { color: var(--blood); font-weight: inherit; }
+.matches span { display: block; margin-block-start: .15rem; font-size: .875em; opacity: .84; }
+
+.versus { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
+.versus > .file { align-content: start; }
+.versus figcaption { padding-block-start: 1.15rem; }
+
+/* ---------- messages and links */
+
+.docs .entries { margin-inline: var(--bleed); border-radius: var(--round); font-size: .9375em; line-height: 1.5; }
+.docs .entries > div { padding-inline: var(--edge); }
+.docs .entries .file { margin: .8rem 0 0; border-radius: .7rem; }
+.more > ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem clamp(1.5rem, 4vw, 5rem); margin-block-start: .5rem; }
+.more li:first-child { grid-column: 1 / -1; }
+.more a { font-size: 1.15em; font-weight: 560; }
+.more p { font-size: .9375em; line-height: 1.5; }
+
+/* ---------- the width of the text column, in letters: it is narrow on a small screen and with large text */
+
+@container text (inline-size >= 34em) {
+  .docs :is(p, li) > code:not(.path) { white-space: nowrap; }
+  .docs :is(p, li) > code:not(.path) > wbr { display: none; }
+  .docs .matches p:not(:last-child) > code { white-space: normal; }
+}
+@container text (inline-size >= 45em) {
+  .docs td > code { white-space: nowrap; }
+  .docs td wbr { display: none; }
+}
+
+@container text (inline-size < 34em) {
+  .docs table, .docs :is(tbody, tr, th, td) { display: block; }
+  .docs thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .docs tbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; border-radius: var(--round); overflow: clip; }
+  .docs tbody > tr { padding: .85rem var(--edge) .95rem; background: var(--tint); }
+  .docs tbody > tr > :is(th, td) { padding: 0; border-radius: 0; background: none; }
+  .docs tbody th { font-weight: 560; }
+  .docs td { margin-block-start: .3rem; }
+  .docs td::before { color: var(--quiet); }
+  .docs td:nth-child(2)::before { content: var(--second) ": "; }
+  .docs td:nth-child(3)::before { content: var(--third) ": "; }
+  .docs .command > pre { white-space: pre-wrap; text-indent: 2ch hanging each-line; }
+  .docs .command span { white-space: nowrap; }
+  .matches > li, .versus, .more > ul, .docs .entries > div { grid-template-columns: minmax(0, 1fr); }
+  .matches > li { row-gap: 2px; margin-inline: var(--bleed); }
+  .matches p:first-child { border-radius: var(--round) var(--round) 0 0; }
+  .matches p:nth-child(2) { border-radius: 0 0 var(--round) var(--round); }
+  .docs .matches p:last-child { margin: .7rem calc(-1 * var(--bleed)) 0; }
+}
+
+/* ---------- a small screen: the contents fold into a bar that stays at the top */
+
+@media (max-width: 62.5em) {
+  html { scroll-padding-block-start: 4.25rem; }
+  .docs > header { padding-block-end: .9rem; }
+  .docs .columns { display: block; }
+  .contents { z-index: 2; inset-block-start: 0; max-inline-size: none; max-block-size: none; margin-inline: calc(-1 * var(--space)); overflow: visible; background: color-mix(in srgb, #fff 27%, var(--ground)); box-shadow: 0 .6rem 1rem -.8rem rgb(37 35 32 / .45); }
+  /* The name of the current part needs 7 letters of space. Without it, the name goes to a second line, which is out of sight. */
+  .contents summary { position: relative; display: flex; flex-wrap: wrap; column-gap: .75rem; block-size: 3rem; padding-inline: var(--space) calc(var(--space) + 1.75rem); overflow: hidden; font-weight: 560; line-height: 3rem; white-space: nowrap; cursor: pointer; }
+  .contents summary::-webkit-details-marker { display: none; }
+  .contents summary > span { flex: 1 0 7em; inline-size: 0; overflow: hidden; color: var(--quiet); font-weight: 400; text-overflow: ellipsis; }
+  .contents summary::after { content: ""; position: absolute; inset: 1.05rem calc(var(--space) + .2rem) auto auto; inline-size: .6rem; aspect-ratio: 1; border: solid; border-width: 0 2px 2px 0; rotate: 45deg; }
+  .contents summary:focus-visible { outline-offset: -3px; }
+  .contents details > ol { position: absolute; inset: 100% 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: .35rem 1rem; max-block-size: calc(100svh - 9rem); padding: .25rem calc(var(--space) - .8rem) 1rem; overflow-y: auto; overscroll-behavior: contain; }
+  .contents details > ol > li + li { margin: 0; }
+  .contents a { display: flex; align-items: center; min-block-size: 2.75rem; }
+  .js .contents details[open] > :is(summary, ol) { color: var(--bone); background: var(--ink); }
+  .contents details[open] > summary::after { inset-block-start: 1.35rem; rotate: 225deg; }
+  .js .contents details[open] :is(summary > span, ol ol a:not([aria-current])) { color: rgb(244 237 223 / .8); }
+  .docs main { max-inline-size: none; padding-block-start: clamp(1.75rem, 5vw, 3rem); }
+  .steps h4::before { position: static; margin-inline-end: .6em; }
+
+  /* Without script, the list is a part of the page, above the text. */
+  html:not(.js) .contents { position: static; background: none; box-shadow: none; }
+  html:not(.js) .contents details > ol { position: static; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr)); max-block-size: none; color: inherit; background: none; }
+}
+
+@media (max-width: 760px) {
+  .docs { --edge: var(--space); --bleed: calc(-1 * var(--space)); --round: 0rem; }
+}
+
+@media (max-width: 62.5em) and (prefers-reduced-motion: no-preference) {
+  .contents summary::after { transition: rotate 170ms ease-out, inset 170ms ease-out; }
+  .js .contents details[open] > ol { --edge: inset(0 0 100% 0); animation: ts-unfold 230ms cubic-bezier(.18, .7, .21, 1); }
+}
+
+@media (pointer: coarse) {
+  .docs :is(h2, h3) > a, .more a { display: inline-block; padding-block: .5em; margin-block: -.5em; }
+  .folder:has(a) li { line-height: 2.5rem; }
+  .folder a { display: inline-block; }
 }
 @media (forced-colors: active) {
   .contents a[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .rename li > code > *, .code, .tree, .matches p:not(:last-child) { border: 1px solid; }
-  .list li::before { background: CanvasText; forced-color-adjust: none; }
+  .docs :is(.file, .aside, .folder, .rename, .rename li > code > *, .matches p:not(:last-child)) { border: 1px solid; }
 }

@@ -1,0 +1,25 @@
+/* The build results in #types and the recorded exceptions in #traps. */
+.types .lead { margin-block-start: 1.4rem; }
+.types .choices { margin-block: clamp(1.5rem, 2.6vw, 2.75rem) 1.75rem; }
+.types .choices > label { font-size: 1em; }
+.types .choices :checked + span { color: var(--blood); }
+:is(.types, .traps) .choices :focus-visible + span { outline-color: var(--bone); }
+/* The copy button goes below the caption if a line has no space for both. */
+.types .file { display: flex; flex-wrap: wrap; align-items: center; padding-block-start: .7rem; background: rgb(60 4 2 / .38); }
+.types .file > figcaption { flex: 1 1 7.5rem; padding: 0 0 0 1.25rem; }
+.types .file > .copy { position: static; margin-inline: 1.25rem .7rem; }
+.types .file > pre { flex: 1 0 100%; padding-inline: 1.25rem; }
+/* Long lines wrap with an indent. The text stays exactly as it is in the files. */
+.types pre { white-space: pre-wrap; overflow-wrap: anywhere; text-indent: 8ch hanging each-line; }
+#binding pre:not(.header) { font-size: clamp(.875rem, .8rem + .32vw, 1.1875rem); }
+.result { display: grid; gap: .9rem; }
+.result > h3 { overflow-wrap: anywhere; }
+.result > h3:not(:first-child) { margin-block-start: 1.1rem; }
+.types:not(:has([value=numbers]:checked)) .for-numbers, .types:not(:has([value=arrays]:checked)) .for-arrays,
+.types:not(:has([value=text]:checked)) .for-text, .types:not(:has([value=unsupported]:checked)) .for-unsupported { display: none; }
+.trap .caller > code { white-space: pre-line; }
+/* As tall as the tallest trap, so the page below does not move. */
+.traps .outcome { min-block-size: clamp(23.25rem, 13.75rem + 16vw, 31rem); }
+@media (max-width: 760px) {
+  #binding pre:not(.header) { font-size: clamp(.8125rem, 3.5vw, 1.0625rem); }
+}
