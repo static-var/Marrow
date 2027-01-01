@@ -369,6 +369,9 @@ abstract class GenerateBindings : BindingTask() {
     }
 }
 
+/** The largest module that Chrome compiles or starts on the main thread of a page without waiting. It was 4 KiB before Chrome 115. */
+private const val CHROME_PAGE_LIMIT = 8 * 1024 * 1024
+
 /** Generates the Kotlin sources for the js and wasmJs targets. Both contain the Blood module. */
 @DisableCachingByDefault(because = "Not worth caching")
 abstract class GenerateWebBindings : BindingTask() {
@@ -395,7 +398,13 @@ abstract class GenerateWebBindings : BindingTask() {
     fun generate() {
         val output = outputDirectory.get().asFile
         empty(output)
-        webBindings(sharedSpec(), wasm.get().asFile.readBytes()).writeTo(output)
+        val module = wasm.get().asFile.readBytes()
+        if (module.size > CHROME_PAGE_LIMIT) logger.warn(
+            "The Blood library '${library.get()}' has ${module.size} bytes for the web. Chrome does not start more than " +
+                "$CHROME_PAGE_LIMIT bytes on the main thread of a page, so every call fails there. " +
+                "Make the library smaller, or call it only in web workers or Node.js.",
+        )
+        webBindings(sharedSpec(), module).writeTo(output)
     }
 }
 

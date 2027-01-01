@@ -119,7 +119,7 @@ private val instanceSource = """
     }
 
     private fun _compile(_hex: _String): _JsAny =
-        _js("new WebAssembly.Module(Uint8Array.from({ length: _hex.length / 2 }, (_, i) => parseInt(_hex.slice(2 * i, 2 * i + 2), 16)))")
+        _js("{ let bytes; if (Uint8Array.fromHex) bytes = Uint8Array.fromHex(_hex); else { bytes = new Uint8Array(_hex.length / 2); const digit = (i) => { const code = _hex.charCodeAt(i); return code < 58 ? code - 48 : code - 87 }; for (let i = 0; i < bytes.length; i++) bytes[i] = 16 * digit(2 * i) + digit(2 * i + 1) } return new WebAssembly.Module(bytes) }")
 
     private fun _start(_compiled: _JsAny): _JsAny =
         _js("{ const { exports } = new WebAssembly.Instance(_compiled); if (exports.__wasm_call_ctors) exports.__wasm_call_ctors(); return { exports, error: null } }")
