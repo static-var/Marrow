@@ -46,6 +46,20 @@ class WebMemoryTest {
             assertEquals(-4, out[0])
         }
     }
+
+    /** Blood can address 4 GiB, so the blocks fit only if each one frees its buffers. */
+    @Test fun everyBlockReturnsItsMemoryAndItsBudget() {
+        Probe.withMemory {
+            repeat(50) {
+                Probe.withMemory {
+                    bytes(0)
+                    bytes(MEMORY_LIMIT - 3 * BUFFER_COST - 1)
+                    bytes(1)
+                    assertFailsWith<IllegalArgumentException> { bytes(0) }
+                }
+            }
+        }
+    }
 }
 
 private fun fillStack(depth: Int): Int = if (depth < 0) 0 else fillStack(depth + 1) + fillStack(depth + 2)
