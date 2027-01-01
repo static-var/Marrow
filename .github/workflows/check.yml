@@ -51,6 +51,10 @@ jobs:
             --tests '*.BloodInstallerTest' \
             --tests '*.bindings.*'
 
+      # The Clang in the default Xcode of this runner cannot compile for wasm32. Blood finds Homebrew LLVM 23 without a setting.
+      - name: Install a Clang for the web targets
+        run: brew install llvm@23
+
       - name: Test the web targets of the published plugin
         run: |
           ./gradlew -p marrow-plugin test \
