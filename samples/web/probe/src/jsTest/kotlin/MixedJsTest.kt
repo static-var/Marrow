@@ -21,6 +21,22 @@ class MixedJsTest {
         }
     }
 
+    @Test fun outputsMustNotOverlapThroughTwoSharedBuffers() {
+        val (array, clone) = sharedArraysOrNull(8) ?: return
+        array.fill(9)
+        Probe.withMemory {
+            val input = bytes(8).apply { copyFrom(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)) }
+            assertFailsWith<IllegalArgumentException> { split(input, array.part(0, 4), clone.part(3, 4)) }
+            for (output in listOf(array, clone)) assertContentEquals(ByteArray(8) { 9 }, output)
+            split(input, array.part(4, 4), clone.part(0, 4))
+            assertContentEquals(byteArrayOf(5, 6, 7, 8, 1, 2, 3, 4), array)
+            val ordinary = ByteArray(4)
+            split(input, array.part(0, 4), ordinary)
+            assertContentEquals(byteArrayOf(1, 2, 3, 4, 1, 2, 3, 4), array)
+            assertContentEquals(byteArrayOf(5, 6, 7, 8), ordinary)
+        }
+    }
+
     @Test fun callsUseTheBytesOfAnArrayAndNoneOfItsMembers() {
         val whole = ByteArray(8)
         val array = whole.part(1, 3).forbidMembers()
@@ -45,6 +61,13 @@ class MixedJsTest {
 }
 
 private fun ByteArray.part(start: Int, size: Int) = asDynamic().subarray(start, start + size).unsafeCast<ByteArray>()
+
+/** Two arrays with the same bytes and different buffers. Browsers hide `SharedArrayBuffer` from a page that is not isolated. */
+private fun sharedArraysOrNull(size: Int): Array<ByteArray>? = js("""{
+    if (typeof SharedArrayBuffer === 'undefined') return null;
+    const array = new Int8Array(new SharedArrayBuffer(size));
+    return [array, structuredClone(array)];
+}""")
 
 private fun ByteArray.forbidMembers() = also {
     for (member in listOf("length", "byteLength", "byteOffset", "buffer", "constructor", "set", "subarray", "slice")) {

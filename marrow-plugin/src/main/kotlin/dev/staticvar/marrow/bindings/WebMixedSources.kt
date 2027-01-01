@@ -9,7 +9,8 @@ internal fun StringBuilder.appendWebMemoryCall(spec: BindingSpec, function: Boun
     val size = copies.joinToString(" + ") { (_, slice) -> slice.length }
     if (interop.arraysCanOverlap) for ((a, b) in function.exclusivePairs) if (a in arrays && b in arrays) {
         val (first, second) = function.parameters[a] to function.parameters[b]
-        line("_require(!_overlap(${first.escapedName}, ${second.escapedName})) { \"${first.name} and ${second.name} must not overlap\" }")
+        val message = "${first.name} and ${second.name} must not overlap. Two SharedArrayBuffer objects can have the same bytes"
+        line("_require(!_canOverlap(${first.escapedName}, ${second.escapedName})) { \"$message\" }")
     }
     // The sum of the sizes can exceed an Int.
     if (copies.isNotEmpty()) line("_require(0.0 + $size <= _space(_state)) { \"${spec.spaceMessage}\" }")
@@ -49,6 +50,10 @@ private const val copyBlockSource = """
     }
 """
 
+/**
+ * Two `SharedArrayBuffer` objects can have the same bytes, for example after `structuredClone`. Both start at the same byte, so
+ * arrays without a common offset cannot overlap. `byteLength` throws a `TypeError` for a `SharedArrayBuffer`.
+ */
 internal const val jsArrayCopySource = """
     private fun _copyToBlood(_blood: _JsAny, _pointer: _Int, _array: _ByteArray, _offset: _Int) {
         _js($TRIPLE_QUOTES{
@@ -61,11 +66,21 @@ internal const val jsArrayCopySource = """
         _js("_array.set(new Int8Array(_blood.exports.memory.buffer, _pointer >>> 0, _array.length))")
     }
 
-    private fun _overlap(_first: _ByteArray, _second: _ByteArray): _Boolean =
-        _js($TRIPLE_QUOTES
-            _first.buffer === _second.buffer &&
-                Math.max(_first.byteOffset, _second.byteOffset) < Math.min(_first.byteOffset + _first.length, _second.byteOffset + _second.length)
-        $TRIPLE_QUOTES)
+    private fun _canOverlap(_first: _ByteArray, _second: _ByteArray): _Boolean =
+        _js($TRIPLE_QUOTES{
+            const isShared = (buffer) => {
+                try {
+                    Reflect.get(ArrayBuffer.prototype, 'byteLength', buffer);
+                    return false;
+                } catch (error) {
+                    if (error instanceof TypeError) return true;
+                    throw error;
+                }
+            };
+            const start = Math.max(_first.byteOffset, _second.byteOffset);
+            const end = Math.min(_first.byteOffset + _first.length, _second.byteOffset + _second.length);
+            return start < end && (_first.buffer === _second.buffer || isShared(_first.buffer) && isShared(_second.buffer));
+        }$TRIPLE_QUOTES)
 """
 
 /** The pages of [wasmJsTransferSource] cannot copy an empty array. */
