@@ -266,7 +266,8 @@ class MarrowPluginTest {
         gradle("jvmJar").build()
 
         assertEquals(
-            listOf("consumer/renamed/Probe.class", "consumer/renamed/libprobe_blood.dylib", "consumer/renamed/libprobe_jni.dylib"),
+            listOf("Bytes", "Memory", "_Body", "_Buffer", "_Scope").map { "consumer/renamed/Probe$$it.class" } +
+                listOf("consumer/renamed/Probe.class", "consumer/renamed/libprobe_blood.dylib", "consumer/renamed/libprobe_jni.dylib"),
             jarEntries().filter { "/r" in it && !it.endsWith("/") }.sorted(),
         )
     }
