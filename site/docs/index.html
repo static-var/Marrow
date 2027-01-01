@@ -92,6 +92,7 @@
       <li><a href="#web">Web targets</a>
         <ol>
           <li><a href="#add-web">Add the web targets</a></li>
+          <li><a href="#web-clang">Clang for the web</a></li>
           <li><a href="#web-tests">Run the web tests</a></li>
           <li><a href="#web-linker">The web linker</a></li>
           <li><a href="#web-differences">What is different</a></li>
@@ -134,7 +135,7 @@
     <li><strong>The repositories.</strong> If <a href="#file-settings">settings.gradle.kts</a> has a <code>pluginManagement</code> block with its own repositories, include <code>gradlePluginPortal()</code> there. Your dependency repositories must include <code>mavenCentral()</code>.</li>
   </ul>
   <p>Build with the Gradle wrapper that your project already has. You do not need to install Gradle or clone the Marrow repository. Your Mac needs the other tools under <a href="#requirements">What you need</a>.</p>
-  <p>If your module already has a <code>js</code> or <code>wasmJs</code> target, also read <a href="#web-differences">what is different on the web</a> and <a href="#web-browsers">what a browser needs</a>.</p>
+  <p>If your module already has a <code>js</code> or <code>wasmJs</code> target, also read <a href="#web-clang">which Clang you need</a>, <a href="#web-differences">what is different on the web</a>, and <a href="#web-browsers">what a browser needs</a>.</p>
 
   <h3 id="requirements"><a href="#requirements">What you need</a></h3>
   <ul class="list">
@@ -720,6 +721,15 @@ object Marrow {
   </figure>
   <p><code>js</code> compiles your Kotlin code to JavaScript, and <code>wasmJs</code> compiles it to WebAssembly. You can also add only one of them. Your Blood code always becomes a WebAssembly module, and both targets use the same one. As for the other targets, you build on an Apple silicon Mac.</p>
 
+  <h3 id="web-clang"><a href="#web-clang">Clang for the web</a></h3>
+  <p>To build for the web, Blood needs a Clang that can compile for <code>wasm32</code>. The Clang in Xcode 16.4 cannot. If your build stops because Clang cannot target <code>wasm32-unknown-unknown</code>, keep Xcode and also install LLVM 23 with <a href="https://brew.sh">Homebrew</a>.</p>
+  <div class="command">
+    <pre tabindex="0" role="group" aria-label="Command to install LLVM 23"><code data-copy="command">brew install llvm@23
+</code></pre>
+    <button type="button" class="copy" aria-label="Copy command">Copy</button>
+  </div>
+  <p>Blood looks for this Clang in <code class="path">/opt/homebrew/<wbr>opt/<wbr>llvm@23</code>, the default Homebrew location on Apple silicon. You do not need to set a path. You also do not need to install LLD yourself, because <a href="#web-linker">Marrow selects the linker</a>.</p>
+
   <h3 id="web-tests"><a href="#web-tests">Run the web tests</a></h3>
   <p>Run the test in Node.js with this command. You do not need to install Node.js, because Gradle downloads it.</p>
   <div class="command">
@@ -737,7 +747,7 @@ object Marrow {
   <p>Gradle also creates <code class="path">kotlin-js-store/<wbr>yarn.lock</code>. It records the npm packages that the Kotlin plugin uses. Commit this file with your project.</p>
 
   <h3 id="web-linker"><a href="#web-linker">The web linker</a></h3>
-  <p>To build for the web, Blood needs a program named <code>wasm-ld</code>. You do not need to install it. Marrow selects it in this order.</p>
+  <p>To build for the web, Blood also needs a program named <code>wasm-ld</code>. You do not need to install it. Marrow selects it in this order.</p>
   <ul class="list">
     <li><strong>First, <code>BLOOD_WASM_LD</code>.</strong> If you set this environment variable to the full path of a <code>wasm-ld</code>, Marrow uses only that file. It does not check the version.</li>
     <li><strong>Then your <code>PATH</code>.</strong> Marrow checks only the first executable <code>wasm-ld</code> there, and uses it if it is from LLD 23 or later. If it is older, Marrow does not look for another one on the <code>PATH</code>.</li>
@@ -827,6 +837,10 @@ object Marrow {
     <div>
       <dt><code>is locked to Blood 0.0.28</code></dt>
       <dd>Your package, its workspace, or the <code>BLOOD_TOOLCHAIN</code> variable asks for another Blood version. Follow the instruction in the message, or use the Marrow version for that Blood version.</dd>
+    </div>
+    <div>
+      <dt><code>cannot target `wasm32-unknown-unknown`</code></dt>
+      <dd>Your Clang cannot compile for the web. <a href="#web-clang">Install LLVM 23 with Homebrew</a>. Ignore the parts of the message about <code>lld</code> and <code>BLOOD_CC</code>. Marrow selects the linker and does not pass <code>BLOOD_CC</code> to Blood.</dd>
     </div>
     <div>
       <dt><code>BLOOD_WASM_LD is '…', which is not an executable file</code></dt>

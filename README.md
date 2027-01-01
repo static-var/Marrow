@@ -205,6 +205,14 @@ kotlin {
 }
 ```
 
+To build for the web, Blood needs a Clang that can compile for `wasm32`. The Clang in Xcode 16.4 cannot. If your build stops because Clang cannot target `wasm32-unknown-unknown`, keep Xcode and also install LLVM 23 with [Homebrew](https://brew.sh).
+
+```sh
+brew install llvm@23
+```
+
+Blood looks for this Clang in `/opt/homebrew/opt/llvm@23`, the default Homebrew location on Apple silicon. You do not need to set a path. You also do not need to install LLD yourself, because Marrow selects the linker.
+
 Run the test in Node.js. You do not need to install Node.js, because Gradle downloads it.
 
 ```sh
@@ -219,7 +227,7 @@ Install Chrome, and run the same test in a browser.
 
 Gradle also creates `kotlin-js-store/yarn.lock`. Commit this file with your project.
 
-To build for the web, Blood needs a program named `wasm-ld`. You do not need to install it. Marrow selects it in this order.
+To build for the web, Blood also needs a program named `wasm-ld`. You do not need to install it. Marrow selects it in this order.
 
 1. If you set the environment variable `BLOOD_WASM_LD` to the full path of a `wasm-ld`, Marrow uses that file and does not check its version.
 2. Otherwise, Marrow checks only the first executable `wasm-ld` on your `PATH`. It uses that one if it is from LLD 23 or later.
@@ -384,8 +392,8 @@ Marrow is tested with Gradle 9.9.3, Kotlin 2.5.0, and Android Gradle Plugin 9.5.
 | `iosSimulatorArm64()` | iOS 17.4 or later, in a simulator on Apple silicon | Nothing else |
 | `macosArm64()` | macOS 15 or later, Apple silicon only | Nothing else |
 | `linuxX64()`, `linuxArm64()` | Linux, tested with glibc 2.36 | Nothing else |
-| `js { }` | Node.js and browsers, tested in Chrome, Firefox, and a macOS `WKWebView` | `wasm-ld`, which Marrow downloads if needed |
-| `wasmJs { }` | Node.js and [browsers that support Kotlin/Wasm](https://kotlinlang.org/docs/wasm-faq.html#which-browsers-support-kotlin-wasm), tested in Chrome, Firefox, and a macOS `WKWebView` | `wasm-ld`, which Marrow downloads if needed |
+| `js { }` | Node.js and browsers, tested in Chrome, Firefox, and a macOS `WKWebView` | [Clang with `wasm32` support](#add-web-targets), and `wasm-ld`, which Marrow downloads if needed |
+| `wasmJs { }` | Node.js and [browsers that support Kotlin/Wasm](https://kotlinlang.org/docs/wasm-faq.html#which-browsers-support-kotlin-wasm), tested in Chrome, Firefox, and a macOS `WKWebView` | [Clang with `wasm32` support](#add-web-targets), and `wasm-ld`, which Marrow downloads if needed |
 
 - The JVM library does not load on Linux, Windows, or Intel Macs. The Linux targets are for Kotlin/Native programs.
 - The Android target needs the `com.android.kotlin.multiplatform.library` plugin. The native code does not run on x86 emulators or 32-bit devices. See [how to set up an Android app](#set-up-an-android-app).
