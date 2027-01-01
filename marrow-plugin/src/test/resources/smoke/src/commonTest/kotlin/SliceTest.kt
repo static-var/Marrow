@@ -78,7 +78,7 @@ class SliceTest {
     /** The JNI adapter copies up to 1024 bytes of input to the stack. */
     @Test fun shortAndLongInputs() {
         for (length in listOf(127, 128, 129, 1023, 1024, 1025)) {
-            for (offset in listOf(0, 2000)) {
+            for (offset in listOf(0, 2001)) {
                 val bytes = ByteArray(offset + length) { (it * 31).toByte() }
                 val halfBytes = ByteArray(length)
                 Probe.halveByte(bytes, offset, halfBytes)
@@ -89,6 +89,17 @@ class SliceTest {
                 Probe.halveLong(longs, offset, halfLongs)
                 assertContentEquals(LongArray(length) { (it + offset) * -1_500_000_000L }, halfLongs)
             }
+        }
+    }
+
+    @Test fun bytesKeepTheirPlaceInLongSlices() {
+        for (length in listOf(1024, 1100)) {
+            val bytes = ByteArray(length) { (it * 31).toByte() }
+            val out = ByteArray(length)
+            Probe.fromHex(bytes.toHexString(HexFormat.UpperCase).encodeToByteArray(), out)
+            assertContentEquals(bytes, out)
+            Probe.claim(ByteArray(0), out)
+            assertContentEquals(bytes, out)
         }
     }
 

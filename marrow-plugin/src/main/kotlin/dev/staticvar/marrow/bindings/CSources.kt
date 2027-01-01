@@ -41,7 +41,18 @@ internal val BoundFunction.declaration: String
  * Java exceptions. A Kotlin name starts with a letter, so the extra underscore keeps the packed bridges and
  * [trapMessage] apart from the other ones.
  */
-internal class BridgeNames(private val start: String, val throwNew: String, val throwTrap: String) {
+internal class BridgeNames(private val start: String, helper: (String) -> String) {
+    val throwNew = helper("throw_new")
+    val throwTrap = helper("throw_trap")
+
+    val memory = helper("memory")
+    val scope = helper("Scope")
+    val buffer = helper("Buffer")
+    val findScope = helper("find_scope")
+    val findBuffer = helper("find_buffer")
+    val findByte = helper("find_byte")
+    val throwRange = helper("throw_range")
+
     val trapMessage = "${start}_trap_message"
     fun plain(function: BoundFunction) = "$start${function.kotlinName}"
     fun packed(function: BoundFunction) = "${start}_packed_${function.kotlinName}"
@@ -52,9 +63,7 @@ internal fun bridgeNames(spec: BindingSpec, header: String, excluded: Set<String
     val used = Regex("\\w+").findAll(header).map { it.value }.toSet() + excluded
     fun candidates(name: String) = generateSequence(name) { "${it}_" }
     fun unused(name: String) = candidates(name).first { it !in used }
-    val throwNew = unused("throw_new")
-    val throwTrap = unused("throw_trap")
-    return candidates("${spec.bridgePrefix}_").map { BridgeNames(it, throwNew, throwTrap) }
+    return candidates("${spec.bridgePrefix}_").map { BridgeNames(it, ::unused) }
         .first { names -> names.trapMessage !in used && spec.functions.none { names.plain(it) in used || names.packed(it) in used } }
 }
 
@@ -147,14 +156,16 @@ internal fun jniSource(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine("#include <jni.h>")
     appendLine("#include \"${spec.bridgePrefix}.h\"")
     appendLine()
-    appendLine("static void ${names.throwNew}(JNIEnv *env, const char *type, const char *message) {")
+    appendLine("static __attribute__((cold, noinline)) void ${names.throwNew}(JNIEnv *env, const char *type, const char *message) {")
     appendLine("    if ((*env)->ExceptionCheck(env)) return;")
     appendLine("    jclass error = (*env)->FindClass(env, type);")
     appendLine("    if (error) (*env)->ThrowNew(env, error, message);")
     appendLine("}")
+    if (spec.hasMemory) append(jniMemorySource(spec, names))
     appendLine()
     // Inlining this would put the buffer in the stack frame of every call.
     appendLine("static __attribute__((cold, noinline)) void ${names.throwTrap}(JNIEnv *env, const char *symbol, int32_t code) {")
+    if (spec.hasMemory) appendLine("    ${names.markTrapped}")
     appendLine("    char message[$TRAP_MESSAGE_BYTES];")
     appendLine("    ${names.trapMessage}(message, symbol, code);")
     appendLine("    ${names.throwNew}(env, \"java/lang/ArithmeticException\", message);")
@@ -163,7 +174,25 @@ internal fun jniSource(spec: BindingSpec, names: BridgeNames) = buildString {
         appendLine()
         appendJniFunction(spec, names, function)
     }
+    for (function in spec.memoryFunctions) {
+        appendLine()
+        appendJniMemoryFunction(spec, names, function)
+    }
 }
+
+internal fun BindingSpec.jniSymbol(method: String, type: String = objectName) =
+    "Java_" + listOf(kotlinPackage, type, method).joinToString("_") { it.replace("_", "_1").replace('.', '_').replace("$", "_00024") }
+
+internal val BoundFunction.jniResult get() = returns?.jni ?: "void"
+
+internal fun StringBuilder.appendRejection(names: BridgeNames, function: BoundFunction, condition: String, type: String, message: String) {
+    appendLine("    if ($condition) {")
+    appendLine("        ${names.throwNew}(env, \"java/lang/$type\", \"$message\");")
+    appendLine("        ${function.jniLeave}")
+    appendLine("    }")
+}
+
+internal val BoundFunction.jniLeave get() = if (returns == null) "return;" else "return 0;"
 
 /** The stack space that one JNI function shares between the copies of its inputs. */
 private const val STACK_BYTES = 1024
@@ -172,14 +201,7 @@ private const val STACK_BYTES = 1024
 private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeNames, function: BoundFunction) {
     val parameters = function.parameters.withIndex().toList()
     val slices = function.slices
-    val leave = if (function.returns == null) "return;" else "return 0;"
-
-    fun reject(condition: String, type: String, message: String) {
-        appendLine("    if ($condition) {")
-        appendLine("        ${names.throwNew}(env, \"java/lang/$type\", \"$message\");")
-        appendLine("        $leave")
-        appendLine("    }")
-    }
+    fun reject(condition: String, type: String, message: String) = appendRejection(names, function, condition, type, message)
 
     val signature = listOf("JNIEnv *env", "jobject self") + parameters.flatMap { (i, parameter) ->
         when (parameter) {
@@ -187,12 +209,11 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
             is Slice -> listOfNotNull("${parameter.element.storage.jni}Array arg$i", "jint arg${i}_offset".takeIf { parameter.hasOffset })
         }
     }
-    val symbol = listOf(spec.kotlinPackage, spec.objectName, function.kotlinName)
-        .joinToString("_") { it.replace("_", "_1").replace('.', '_') }
-    appendLine("JNIEXPORT ${function.returns?.jni ?: "void"} JNICALL Java_$symbol(")
+    appendLine("JNIEXPORT ${function.jniResult} JNICALL ${spec.jniSymbol(function.kotlinName)}(")
     appendLine("    ${signature.joinToString()}")
     appendLine(") {")
 
+    if (spec.hasMemory) reject("${names.memory}.trapped", "IllegalStateException", spec.trappedMessage)
     for ((i, parameter) in slices) reject("!arg$i", "NullPointerException", parameter.name)
     for ((i) in slices) appendLine("    jsize arg${i}_size = (*env)->GetArrayLength(env, arg$i);")
     // Arrays of different sizes are different arrays, so most calls need no JNI call to compare them.
@@ -203,7 +224,7 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
         reject("arg${i}_offset < 0 || arg${i}_offset > arg${i}_size", "IllegalArgumentException", function.parameters[i].offsetMessage)
     }
 
-    function.jvmCriticalMaxBytes?.let { appendCriticalCall(names, function, it) }
+    function.jvmCriticalMaxBytes?.let { appendCriticalCall(spec, names, function, it) }
 
     // Opening an array can copy it to the heap, so copy a short input to the stack instead.
     val inputs = slices.filter { it.value is ReadSlice }
@@ -218,7 +239,7 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
         appendLine("    int arg${i}_copied = arg${i}_length * sizeof(${storage.jni}) <= sizeof arg${i}_copy;")
         appendLine("    if (arg${i}_copied && arg${i}_length) {")
         appendLine("        (*env)->Get${storage.kotlin}ArrayRegion(env, arg$i, $offset, arg${i}_length, arg${i}_copy);")
-        appendLine("        if ((*env)->ExceptionCheck(env)) $leave")
+        appendLine("        if ((*env)->ExceptionCheck(env)) ${function.jniLeave}")
         appendLine("    }")
     }
     // Open an array only if all previous ones opened. Releasing an array invalidates its pointer, so keep the outcome in a flag.
@@ -263,7 +284,7 @@ private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeName
  * Makes the whole call and returns if the arrays are small enough. The arguments are valid at this point.
  * From the first Get to the last Release, the only JNI calls are those that open and close critical arrays.
  */
-private fun StringBuilder.appendCriticalCall(names: BridgeNames, function: BoundFunction, maxBytes: Int) {
+private fun StringBuilder.appendCriticalCall(spec: BindingSpec, names: BridgeNames, function: BoundFunction, maxBytes: Int) {
     val slices = function.slices
     val bytes = slices.joinToString(" + ") { (i, slice) -> "(uint64_t)arg${i}_size * sizeof(${slice.element.storage.jni})" }
     appendLine("#ifndef __ANDROID__")
@@ -285,6 +306,7 @@ private fun StringBuilder.appendCriticalCall(names: BridgeNames, function: Bound
     function.returns?.let { appendLine("        ${it.c} result = 0;") }
     appendLine("        int32_t trap = 0;")
     appendLine("        if (all_open) trap = ${names.plain(function)}(${arguments.joinToString()});")
+    if (spec.hasMemory) appendLine("        if (trap) ${names.markTrapped}")
     // A release can run code that replaces the trap, so describe it first.
     appendLine("        char message[$TRAP_MESSAGE_BYTES];")
     appendLine("        if (trap) ${names.trapMessage}(message, \"${function.symbol}\", trap);")

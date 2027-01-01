@@ -11,7 +11,7 @@ class WebSourcesTest {
     @Test fun implementsTheCommonDeclarations() {
         for (spec in listOf(marrow, words, probe, names, critical, taken, hidden)) {
             val expected = commonKotlin(spec).lines().filter { it.startsWith("    fun ") }.map { it.trim() }
-            assertEquals(spec.functions.size, expected.size)
+            assertEquals(spec.functions.size + if (spec.memoryFunctions.isEmpty()) 0 else 1, expected.size)
             for (wasmJs in targets) {
                 val actual = webKotlin(spec, module(), wasmJs).lines().filter { it.startsWith("    actual fun ") }
                 assertEquals(expected, actual.map { it.trim().removePrefix("actual ").removeSuffix(" {") })

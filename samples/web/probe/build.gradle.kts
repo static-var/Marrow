@@ -47,7 +47,7 @@ kotlin {
         kotlin.source(
             objects.sourceDirectorySet("sharedTests", "Shared probe tests").apply {
                 srcDir("$fixtures/smoke/src/commonTest/kotlin")
-                include("ProbeTest.kt", "SliceTest.kt", "TextTest.kt")
+                include("ProbeTest.kt", "ScopedMemoryTest.kt", "SliceTest.kt", "TextTest.kt")
             },
         )
         dependencies { implementation(kotlin("test")) }
