@@ -53,6 +53,12 @@ internal class BridgeNames(private val start: String, helper: (String) -> String
     val findByte = helper("find_byte")
     val throwRange = helper("throw_range")
 
+    val slice = helper("Slice")
+    val throwArgument = helper("throw_argument")
+    val checkSlices = helper("check_slices")
+    val openSlices = helper("open_slices")
+    val closeSlices = helper("close_slices")
+
     val trapMessage = "${start}_trap_message"
     fun plain(function: BoundFunction) = "$start${function.kotlinName}"
     fun packed(function: BoundFunction) = "${start}_packed_${function.kotlinName}"
@@ -162,6 +168,7 @@ internal fun jniSource(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine("    if (error) (*env)->ThrowNew(env, error, message);")
     appendLine("}")
     if (spec.hasMemory) append(jniMemorySource(spec, names))
+    if (spec.memoryFunctions.any { it.mixedJniCalls.isNotEmpty() }) append(jniMixedSource(names))
     appendLine()
     // Inlining this would put the buffer in the stack frame of every call.
     appendLine("static __attribute__((cold, noinline)) void ${names.throwTrap}(JNIEnv *env, const char *symbol, int32_t code) {")
@@ -174,9 +181,13 @@ internal fun jniSource(spec: BindingSpec, names: BridgeNames) = buildString {
         appendLine()
         appendJniFunction(spec, names, function)
     }
-    for (function in spec.memoryFunctions) {
+    for (function in spec.memoryFunctions.filter { it.hasScopedJniCall }) {
         appendLine()
         appendJniMemoryFunction(spec, names, function)
+    }
+    for (function in spec.memoryFunctions.filter { it.mixedJniCalls.isNotEmpty() }) {
+        appendLine()
+        appendJniMixedFunction(spec, names, function)
     }
 }
 
@@ -195,7 +206,7 @@ internal fun StringBuilder.appendRejection(names: BridgeNames, function: BoundFu
 internal val BoundFunction.jniLeave get() = if (returns == null) "return;" else "return 0;"
 
 /** The stack space that one JNI function shares between the copies of its inputs. */
-private const val STACK_BYTES = 1024
+internal const val STACK_BYTES = 1024
 
 /** C names use the argument index because a parameter may have a name that this function already uses. */
 private fun StringBuilder.appendJniFunction(spec: BindingSpec, names: BridgeNames, function: BoundFunction) {

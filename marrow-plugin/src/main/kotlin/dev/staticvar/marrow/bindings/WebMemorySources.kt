@@ -15,20 +15,13 @@ internal fun StringBuilder.appendWebMemory(spec: BindingSpec, interop: WebIntero
     appendMemoryTypes(spec, "actual ", jsAndWasmOnlyBytesMembers)
     appendLine()
     appendLine(scopeSource(spec).trimIndent().prependIndent("    "))
-    for (function in spec.memoryFunctions) {
-        val call = function.webCall(interop) { (i, slice) -> if (slice.hasOffset) "_arg$i + ${slice.offsetName}" else "_arg$i" }
+    for (function in spec.memoryFunctions) for (arrays in listOf(emptySet<Int>()) + function.mixedArraySets) {
         appendLine()
-        appendMemoryCall(function) {
-            appendLine("            val _blood = _take()")
-            appendLine("            $call")
-            appendLine("            _checkTrap(_blood, \"${function.symbol}\")")
-            appendLine("            _give(_blood)")
-            function.returns?.let { appendLine("            return ${interop.fromJavaScript(it, "_result")}") }
-        }
+        appendMemoryCall(function, arrays, interop::shadowArray) { appendWebMemoryCall(spec, function, arrays, interop) }
     }
     appendLine("    }")
     appendLine()
-    appendLine(bufferSource.trimIndent().prependIndent("    "))
+    appendLine(bufferSource(interop).trimIndent().prependIndent("    "))
 }
 
 internal fun webMemorySources(spec: BindingSpec, interop: WebInterop) =
@@ -55,7 +48,7 @@ private fun scopeSource(spec: BindingSpec) = """
 
 private const val INVALID_BYTE = Byte.MAX_VALUE + 1
 
-private const val bufferSource = """
+private fun bufferSource(interop: WebInterop) = """
     private class _Buffer(val _scope: _Scope, val _pointer: _Int, override val size: _Int) : Bytes {
         override fun get(index: _Int): _Byte {
             val _value = _getByte(_scope._state, _pointer, size, index)
@@ -74,13 +67,13 @@ private const val bufferSource = """
 
         override fun copyFrom(source: _ByteArray) {
             _scope._checkOpen()
-            _checkCopy(source.size, size)
+${interop.shadowArray("source")}            _checkCopy(source.size, size)
             _copyFrom(_scope._state, _pointer, source)
         }
 
         override fun copyInto(destination: _ByteArray) {
             _scope._checkOpen()
-            _checkCopy(size, destination.size)
+${interop.shadowArray("destination")}            _checkCopy(size, destination.size)
             _copyInto(_scope._state, _pointer, destination, size)
         }
 $jsBytesOverrides
@@ -240,12 +233,20 @@ private const val blockSource = """
         }$TRIPLE_QUOTES)
 """
 
+/** A caller can give an array its own `length` or `set`. `_fixedView` has the same bytes, a fixed size and only built-in members. */
 internal const val jsTransferSource = """
+    private fun _fixedView(_array: _ByteArray): _ByteArray =
+        _js($TRIPLE_QUOTES{
+            const arrays = Object.getPrototypeOf(Int8Array.prototype);
+            const buffer = Reflect.get(arrays, 'buffer', _array);
+            return new Int8Array(buffer, Reflect.get(arrays, 'byteOffset', _array), Reflect.get(arrays, 'length', _array));
+        }$TRIPLE_QUOTES)
+
     private fun _copyFrom(_state: _JsAny, _pointer: _Int, _source: _ByteArray) {
         _js("_state.owner.blood.view.set(_source, _pointer >>> 0)")
     }
 
     private fun _copyInto(_state: _JsAny, _pointer: _Int, _destination: _ByteArray, _size: _Int) {
-        _js("_destination.set(_state.owner.blood.view.subarray(_pointer >>> 0, (_pointer >>> 0) + _size))")
+        _js("_destination.set(new Int8Array(_state.owner.blood.view.buffer, _pointer >>> 0, _size))")
     }
 """

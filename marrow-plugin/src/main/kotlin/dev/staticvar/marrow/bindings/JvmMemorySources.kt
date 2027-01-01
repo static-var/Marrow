@@ -5,7 +5,9 @@ import dev.staticvar.marrow.bindings.Parameter.Value
 
 internal val BridgeNames.markTrapped get() = "$memory.trapped = $memory.innermost != NULL;"
 
-internal val jvmMemoryImports = listOf("java.util.function.LongFunction", "kotlin.IllegalArgumentException", "kotlin.Long")
+internal val jvmMemoryImports = listOf(
+    "java.util.function.LongFunction", "kotlin.IllegalArgumentException", "kotlin.Long", "kotlin.LongArray", "kotlin.longArrayOf",
+)
 
 internal fun StringBuilder.appendJvmMemory(spec: BindingSpec) {
     appendLine()
@@ -13,7 +15,10 @@ internal fun StringBuilder.appendJvmMemory(spec: BindingSpec) {
     appendMemoryTypes(spec, "actual ")
     append(bodySource)
     append(scopeSource)
-    spec.memoryFunctions.forEach { appendJvmMemoryCall(it) }
+    for (function in spec.memoryFunctions) {
+        if (function.hasScopedJniCall) appendJvmMemoryCall(function)
+        if (function.mixedJniCalls.isNotEmpty()) appendJvmMixedCalls(function)
+    }
     appendLine("    }")
     append(bufferSource)
 }
@@ -62,7 +67,7 @@ private fun StringBuilder.appendJvmMemoryCall(function: BoundFunction) {
     }
     val native = "_call_${function.kotlinName}"
     appendLine()
-    appendLine("        override ${function.memorySignature} =")
+    appendLine("        override ${function.memorySignature(emptySet())} =")
     appendLine("            $native(${arguments.joinToString { it.first }})")
     appendLine("        @_JvmName(\"$native\")")
     appendLine("        private external fun $native(${arguments.withIndex().joinToString { (i, argument) -> "_arg$i: _${argument.second}" }})${function.kotlinResult}")

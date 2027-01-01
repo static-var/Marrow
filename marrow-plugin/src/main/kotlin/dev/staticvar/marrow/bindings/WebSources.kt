@@ -33,7 +33,7 @@ internal fun webKotlin(spec: BindingSpec, wasm: ByteArray, wasmJs: Boolean): Str
         val storages = spec.functions.flatMap { it.slices }.map { it.value.element.storage }.distinct()
         val sources = (if (spec.hasMemory) webMemorySources(spec, interop) else listOf(ownerSource)) + instanceSource +
             listOfNotNull(allocationSource.takeIf { storages.isNotEmpty() }) +
-            interop.sources(storages, spec.functions.any { it.passesLong })
+            interop.sources(storages, spec.functions.any { it.passesLong }) + webMixedSources(spec, interop)
         sources.forEach { append("\n${it.trimIndent()}\n") }
         appendLine()
         appendLine("private fun _compile(): _JsAny = _compile(\"${wasm.toHexString()}\")")
@@ -188,6 +188,12 @@ internal interface WebInterop {
     fun sources(storages: List<Scalar>, longs: Boolean): List<String>
 
     val transferSource: String
+
+    val arrayCopySource: String
+
+    val arraysCanOverlap: Boolean
+
+    fun shadowArray(name: String): String
 }
 
 /**
@@ -209,6 +215,9 @@ private object JsInterop : WebInterop {
     )
 
     override val transferSource = jsTransferSource
+    override val arrayCopySource = jsArrayCopySource
+    override val arraysCanOverlap = true
+    override fun shadowArray(name: String) = "            val $name = _fixedView($name)\n"
 
     private val longSource = """
         private fun _toBigInt(_value: _Long): _JsAny = _join((_value shr 32).toInt(), _value.toInt())
@@ -281,6 +290,9 @@ private object WasmJsInterop : WebInterop {
             storages.map { if (it == Scalar.INT8) byteArraySource else arraySource(it) }
 
     override val transferSource = wasmJsTransferSource
+    override val arrayCopySource = wasmJsArrayCopySource
+    override val arraysCanOverlap = false
+    override fun shadowArray(name: String) = ""
 
     private val copySource = """
         private fun _memory(_blood: _JsAny): _JsAny =
@@ -456,7 +468,7 @@ private val Scalar.bytes
         Scalar.INT64, Scalar.UINT64, Scalar.DOUBLE -> 8
     }
 
-private val Slice.length get() = if (hasOffset) "$escapedName.size - $offsetName" else "$escapedName.size"
+internal val Slice.length get() = if (hasOffset) "$escapedName.size - $offsetName" else "$escapedName.size"
 
 private val Slice.byteLength
     get() = when {
