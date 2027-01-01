@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 class WebSourcesTest {
     private val targets = listOf(false, true)
@@ -31,6 +32,11 @@ class WebSourcesTest {
                 assertContains(error.message!!, "The Blood library 'marrow' imports functions")
             }
         }
+    }
+
+    /** Chrome has room for about 125 memories in one tab, with all its frames and workers. */
+    @Test fun reservesNoMemoryBesidesThatOfBlood() {
+        for (wasmJs in targets) assertFalse("WebAssembly.Memory" in webKotlin(probe, module(), wasmJs))
     }
 
     /** The magic number and the version, then the sections. */
