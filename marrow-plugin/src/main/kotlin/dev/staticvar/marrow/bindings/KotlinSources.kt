@@ -73,11 +73,11 @@ internal val BindingSpec.trappedMessage get() = "$objectName is closed after a f
  * Every member except `size` throws `IllegalStateException` after the block and on another thread. A trap closes all open blocks
  * of the package on its thread. Until the outermost one ends, the functions of the object throw this exception too.
  */
-internal fun StringBuilder.appendMemoryTypes(spec: BindingSpec, modifier: String = "") {
-    fun appendType(name: String, members: List<String>) {
+internal fun StringBuilder.appendMemoryTypes(spec: BindingSpec, modifier: String = "", platformMembers: List<String> = emptyList()) {
+    fun appendType(name: String, members: List<String>, others: List<String> = emptyList()) {
         appendLine()
         appendLine("    ${modifier}sealed interface $name {")
-        members.forEach { appendLine("        $modifier$it") }
+        (members.map { modifier + it } + others).forEach { appendLine("        $it") }
         appendLine("    }")
     }
     appendType("Memory", listOf("fun bytes(size: _Int): Bytes") + spec.memoryFunctions.map { it.memorySignature })
@@ -90,6 +90,7 @@ internal fun StringBuilder.appendMemoryTypes(spec: BindingSpec, modifier: String
             "fun copyFrom(source: _ByteArray)",
             "fun copyInto(destination: _ByteArray)",
         ),
+        platformMembers,
     )
 }
 

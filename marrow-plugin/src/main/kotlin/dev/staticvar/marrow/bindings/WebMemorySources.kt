@@ -1,6 +1,6 @@
 package dev.staticvar.marrow.bindings
 
-private const val TRIPLE_QUOTES = "\"\"\""
+internal const val TRIPLE_QUOTES = "\"\"\""
 
 internal fun StringBuilder.appendWebMemory(spec: BindingSpec, interop: WebInterop) {
     appendLine()
@@ -12,7 +12,7 @@ internal fun StringBuilder.appendWebMemory(spec: BindingSpec, interop: WebIntero
     appendLine("    }")
     appendLine()
     appendLine("    private class _Result<R>(val value: R)")
-    appendMemoryTypes(spec, "actual ")
+    appendMemoryTypes(spec, "actual ", jsAndWasmOnlyBytesMembers)
     appendLine()
     appendLine(scopeSource(spec).trimIndent().prependIndent("    "))
     for (function in spec.memoryFunctions) {
@@ -32,7 +32,7 @@ internal fun StringBuilder.appendWebMemory(spec: BindingSpec, interop: WebIntero
 }
 
 internal fun webMemorySources(spec: BindingSpec, interop: WebInterop) =
-    listOf(sharedOwnerSource(spec), blockSource, memoryChecks, interop.transferSource)
+    listOf(sharedOwnerSource(spec), blockSource, memoryChecks, interop.transferSource, jsBytesSource)
 
 private fun scopeSource(spec: BindingSpec) = """
     private class _Scope(val _state: _JsAny) : Memory {
@@ -83,6 +83,7 @@ private const val bufferSource = """
             _checkCopy(size, destination.size)
             _copyInto(_scope._state, _pointer, destination, size)
         }
+$jsBytesOverrides
     }
 """
 
