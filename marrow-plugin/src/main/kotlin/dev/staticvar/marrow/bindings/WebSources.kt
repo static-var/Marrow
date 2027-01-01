@@ -248,8 +248,8 @@ private object WasmJsInterop : WebInterop {
         "kotlin.js.ExperimentalWasmJsInterop", "kotlin.wasm.ExperimentalWasmInterop", "kotlin.wasm.unsafe.UnsafeWasmMemoryApi",
     )
     override val imports = listOf(
-        "kotlin.Double", "kotlin.Float", "kotlin.fromBits", "kotlin.toRawBits", "kotlin.wasm.unsafe.Pointer",
-        "kotlin.wasm.unsafe.wasmMemory", "kotlin.wasm.unsafe.withScopedMemoryAllocator",
+        "kotlin.Double", "kotlin.Float", "kotlin.collections.copyInto", "kotlin.fromBits", "kotlin.toRawBits",
+        "kotlin.wasm.unsafe.Pointer", "kotlin.wasm.unsafe.wasmMemory", "kotlin.wasm.unsafe.withScopedMemoryAllocator",
     )
 
     override val longType = "_Long"
@@ -257,7 +257,8 @@ private object WasmJsInterop : WebInterop {
     override fun decodeLong(value: String) = value
 
     override fun sources(storages: List<Scalar>, longs: Boolean) =
-        listOfNotNull(copySource.takeIf { storages.isNotEmpty() }) + storages.map(::arraySource)
+        listOfNotNull(copySource.takeIf { storages.isNotEmpty() }) +
+            storages.map { if (it == Scalar.INT8) byteArraySource else arraySource(it) }
 
     private val copySource = """
         private fun _memory(_blood: _JsAny): _JsAny =
@@ -286,6 +287,85 @@ private object WasmJsInterop : WebInterop {
                 _load(_buffer)
             }
         }
+    """
+
+    private const val BLOCK = 128
+
+    /** The size from which blocks are worthwhile. In Safari, creating a block takes longer than copying a few hundred bytes. */
+    private const val LONG_ARRAY = 1024
+
+    /**
+     * A loop over bytes checks every index twice. The browser drops its check for constant indices in a new array of constant
+     * size. Kotlin drops its check in a `for` loop from a constant to the size.
+     */
+    private val byteArraySource = """
+        @kotlin.Suppress("NOTHING_TO_INLINE")
+        private inline fun _ByteArray._at(_index: _Int): _Int {
+            for (_i in _index..<size) return this[_i].toInt()
+            return 0
+        }
+
+        @kotlin.Suppress("NOTHING_TO_INLINE")
+        private inline fun _ByteArray._put(_index: _Int, _value: _Int) {
+            for (_i in _index..<size) {
+                this[_i] = _value.toByte()
+                return
+            }
+        }
+
+        private inline fun _eachWord(_action: (_Int, _Int, _Int, _Int) -> _Unit) {
+            ${(0..<BLOCK step 4).joinToString("\n            ") { "_action($it, ${it + 1}, ${it + 2}, ${it + 3})" }}
+        }
+
+        private fun _storeBlocks(_array: _ByteArray, _start: _Int, _buffer: _Pointer, _count: _Int) {
+            val _block = _ByteArray($BLOCK)
+            for (_i in 0..<_count) {
+                val _from = _start + _i * $BLOCK
+                val _to = _buffer + _i * $BLOCK
+                _array._copyInto(_block, 0, _from, _from + $BLOCK)
+                _eachWord { _a, _b, _c, _d ->
+                    val _low = (_block._at(_a) and 255) or ((_block._at(_b) and 255) shl 8)
+                    (_to + _a).storeInt(_low or ((_block._at(_c) and 255) shl 16) or (_block._at(_d) shl 24))
+                }
+            }
+        }
+
+        private fun _loadBlocks(_buffer: _Pointer, _array: _ByteArray, _start: _Int, _count: _Int) {
+            val _block = _ByteArray($BLOCK)
+            for (_i in 0..<_count) {
+                val _from = _buffer + _i * $BLOCK
+                _eachWord { _a, _b, _c, _d ->
+                    val _word = (_from + _a).loadInt()
+                    _block._put(_a, _word)
+                    _block._put(_b, _word shr 8)
+                    _block._put(_c, _word shr 16)
+                    _block._put(_d, _word shr 24)
+                }
+                _block._copyInto(_array, _start + _i * $BLOCK)
+            }
+        }
+
+        private fun _copyIn(_blood: _JsAny, _array: _ByteArray, _offset: _Int): _Int {
+            val _size = _array.size - _offset
+            return _copyIn(_blood, _size) { _buffer ->
+                if (_size < $LONG_ARRAY) {
+                    for (_i in 0..<_size) (_buffer + _i).storeByte(_array[_offset + _i])
+                } else {
+                    _storeBlocks(_array, _offset, _buffer, (_size - 1) / $BLOCK)
+                    _storeBlocks(_array, _array.size - $BLOCK, _buffer + (_size - $BLOCK), 1)
+                }
+            }
+        }
+
+        private fun _copyOut(_blood: _JsAny, _pointer: _Int, _array: _ByteArray) =
+            _copyOut(_blood, _pointer, _array.size) { _buffer ->
+                if (_array.size < $LONG_ARRAY) {
+                    for (_i in 0..<_array.size) _array[_i] = (_buffer + _i).loadByte()
+                } else {
+                    _loadBlocks(_buffer, _array, 0, (_array.size - 1) / $BLOCK)
+                    _loadBlocks(_buffer + (_array.size - $BLOCK), _array, _array.size - $BLOCK, 1)
+                }
+            }
     """
 
     private fun arraySource(storage: Scalar): String {
