@@ -8,6 +8,8 @@ const pages = {
   'reference.html': 'Docs docs/index.html,Marrow docs docs/index.html',
   'docs/index.html': 'Docs index.html',
 };
+/** Every Kotlin target that Marrow supports, as a build script adds it. */
+const targets = ['jvm()', 'macosArm64()', 'iosArm64()', 'iosSimulatorArm64()', 'android { }', 'linuxX64()', 'linuxArm64()', 'js { }', 'wasmJs { }'];
 const browser = await open();
 browser.grant();
 const results = [];
@@ -150,6 +152,23 @@ async function phone(width, height) {
   }), true);
   await thumbs(at, tab);
   clean(`Phone of ${width} px`, tab);
+}
+
+/** Two slices have two targets each, so the facts of the seven slices must name all nine. */
+async function slices() {
+  const tab = await browser.tab({ width: 390, height: 844, touch: true, scale: 2, calm: true }), named = [], off = [];
+  for (const value of await tab.run(() => [...document.querySelectorAll('[name=target]')].map(radio => radio.value))) {
+    await tab.click(`label:has([value=${value}])`);
+    const { calls, fits } = await tab.run(() => {
+      const facts = [...document.querySelectorAll('.details > dl')].find(list => list.checkVisibility()), { top, bottom } = facts.getBoundingClientRect();
+      return { calls: [...facts.querySelectorAll(':scope > :first-child code')].map(code => code.textContent), fits: document.querySelector('[name=target]:checked').getBoundingClientRect().top > 0 && top > 0 && bottom < innerHeight };
+    });
+    named.push(...calls);
+    if (!fits) off.push(value);
+  }
+  expect('At 390 px: the slices name every target once', named.sort().join(), [...targets].sort().join());
+  expect('At 390 px: each picked slice and its facts are on the screen together', off.join(), '');
+  clean('Slices on a phone', tab);
 }
 
 /** Taps an element where it is. `tab.click` scrolls the page first. */
@@ -310,7 +329,7 @@ async function sizes(path) {
 }
 
 try {
-  await Promise.all([demos(), scrolling(), calm(), plain(), phone(390, 844), phone(414, 896), contents(), copying(), ...Object.keys(pages).flatMap(path => [sizes(path), largeText(path)])]);
+  await Promise.all([demos(), scrolling(), calm(), plain(), phone(390, 844), phone(414, 896), slices(), contents(), copying(), ...Object.keys(pages).flatMap(path => [sizes(path), largeText(path)])]);
 } finally { await browser.close(); }
 const failed = results.filter(r => !r.ok).length;
 console.log(results.map(r => r.line).join('\n') + `\n\n${results.length - failed} passed, ${failed} failed`);

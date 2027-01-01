@@ -46,7 +46,7 @@
     <a data-ts-keep href="https://github.com/static-var/Marrow">GitHub</a>
   </nav>
   <h1>Marrow reference</h1>
-  <p class="lead">Settings, tasks and messages of version 0.0.28-0.3.0. To start a module, <a href="index.html#setup">copy the setup files</a> first.</p>
+  <p class="lead">Settings, tasks and messages of version 0.0.28-0.4.0. To start a module, <a href="index.html#setup">copy the setup files</a> first.</p>
 </header>
 <div class="columns">
   <nav class="index" aria-label="On this page">
@@ -54,6 +54,7 @@
       <li><a href="#module">Module settings</a></li>
       <li><a href="#function">Function settings</a></li>
       <li><a href="#phones">Android and iOS targets</a></li>
+      <li><a href="#web">Web targets</a></li>
       <li><a href="#host-tests">Android host tests</a></li>
       <li><a href="#outside">Properties and variables</a></li>
       <li><a href="#tasks">Tasks</a></li>
@@ -86,7 +87,7 @@
       <div><dt><code>textInput()</code></dt><dd>Adds a version that takes a <code>String</code>. The function must have exactly one slice, a <code>[u8]</code> that Blood reads.</dd></div>
       <div><dt><code>textTransform()</code></dt><dd>Adds a version from <code>String</code> to <code>String</code>, for a function of the form <code>([u8], mut [u8]) -&gt; u64</code>. Blood returns the length. The result can’t have more bytes than the input.</dd></div>
       <div><dt><code>offset("rgb")</code></dt><dd>Adds an <code>Int</code> parameter named <code>rgbOffset</code>. Blood receives the elements from there to the end of the array. It works for slices that Blood only reads.</dd></div>
-      <div><dt><code>jvmCritical(maxBytes = 4096)</code></dt><dd>Asks the JVM for direct access to the arrays of a call, up to this total size. The JVM can delay garbage collection for every thread until the call returns. Use it only for a short function that you measured, and that never blocks or calls the JVM. Android and Kotlin/Native ignore it.</dd></div>
+      <div><dt><code>jvmCritical(maxBytes = 4096)</code></dt><dd>Asks the JVM for direct access to the arrays of a call, up to this total size. The JVM can delay garbage collection for every thread until the call returns. Use it only for a short function that you measured, and that never blocks or calls the JVM. Android, Kotlin/Native and the web targets ignore it.</dd></div>
     </dl>
   </section>
   <section id="phones">
@@ -100,6 +101,20 @@
     }
     iosArm64()
     iosSimulatorArm64()
+}</code></pre></figure>
+  </section>
+  <section id="web">
+    <h2>Web targets</h2>
+    <p><code>js</code> and <code>wasmJs</code> use the same WebAssembly module, which Marrow puts into the generated Kotlin code. They need no other Marrow settings. Marrow doesn’t support <code>wasmWasi</code>. The docs show <a href="docs/index.html#web">how to add and test both targets</a> and what is different on the web.</p>
+    <figure class="file kotlin"><figcaption>build.gradle.kts</figcaption><pre tabindex="0" role="group" aria-label="Kotlin block with the web targets"><code>kotlin {
+    js {
+        browser()
+        nodejs()
+    }
+    wasmJs {
+        browser()
+        nodejs()
+    }
 }</code></pre></figure>
   </section>
   <section id="host-tests">
@@ -116,18 +131,20 @@
     <dl class="entries">
       <div><dt><code>marrow.ndkVersion</code></dt><dd>Gradle property. The Android NDK version.</dd></div>
       <div><dt><code>marrow.jdkHome</code></dt><dd>Gradle property. The home directory of a JDK, relative to the settings directory.</dd></div>
-      <div><dt><code>marrow.toolchainArchive</code></dt><dd>Gradle property. The path of a downloaded archive of the locked Blood release. Marrow installs it and downloads nothing.</dd></div>
+      <div><dt><code>marrow.toolchainArchive</code></dt><dd>Gradle property. The path of a downloaded archive of the locked Blood release. Marrow installs it and doesn’t download Blood. The linker for web targets is a separate download.</dd></div>
       <div><dt><code>BLOOD_OFFLINE</code></dt><dd>Environment variable. Set it to <code>1</code> to stop downloads. The Gradle option <code>--offline</code> does the same.</dd></div>
       <div><dt><code>BLOOD_LLVM_BIN</code></dt><dd>Environment variable. The default for <code>llvmBin</code>.</dd></div>
+      <div><dt><code>BLOOD_WASM_LD</code></dt><dd>Environment variable. The full path of <code>wasm-ld</code>, the linker for web targets. Without it, Marrow uses the first executable <code>wasm-ld</code> on the <code>PATH</code> if that one is from LLD 23 or later. Otherwise it uses LLD 23.1.8 from the Gradle user home, or downloads it. <a href="docs/index.html#web-linker">See the source of the download</a>.</dd></div>
       <div><dt><code>BLOOD_CACHE_DIR, BLOOD_CACHE_MAX_GB, BLOOD_JOBS, BLOOD_PKG_CACHE, BLOOD_PKG_OFFICIAL_REPO</code></dt><dd>Environment variables. Marrow passes these five to Blood and removes the others. If <code>BLOOD_TOOLCHAIN</code> asks for another version, the build stops.</dd></div>
     </dl>
   </section>
   <section id="tasks">
     <h2>Tasks</h2>
-    <p>Gradle runs these when a Kotlin target needs them. Other targets have their own name at the end, such as <code>buildBloodIos</code>. With several packages, the package comes before it, such as <code>buildBloodAudioInputJvm</code>.</p>
+    <p>Gradle runs these when a Kotlin target needs them. Other targets have their own name at the end, such as <code>buildBloodIos</code>. The tasks for <code>js</code> and <code>wasmJs</code> share the name <code>Web</code>, such as <code>buildBloodWeb</code>. With several packages, the package comes before the target, such as <code>buildBloodAudioInputJvm</code>.</p>
     <dl class="entries">
       <div><dt><code>buildBloodJvm</code></dt><dd>Builds the Blood library and its C header for one target.</dd></div>
       <div><dt><code>generateMarrowBindings</code></dt><dd>Writes the Kotlin and C sources that all targets share.</dd></div>
+      <div><dt><code>generateMarrowWebBindings</code></dt><dd>Writes the Kotlin sources for <code>js</code> and <code>wasmJs</code>. They contain the Blood module.</dd></div>
       <div><dt><code>checkMarrowBindingsJvm</code></dt><dd>Stops the build if this target doesn’t export what the shared Kotlin code calls.</dd></div>
       <div><dt><code>linkJniJvm</code></dt><dd>Links the JNI adapter. Only the JVM and Android need it.</dd></div>
     </dl>
@@ -140,6 +157,7 @@
       <div><dt><code>IllegalArgumentException</code></dt><dd>An offset is outside its array, or one array is an output and also another argument.</dd></div>
       <div><dt><code>CharacterCodingException</code></dt><dd>A <code>String</code> or a returned text is not valid Unicode.</dd></div>
       <div><dt><code>IllegalStateException</code></dt><dd>A function with <code>textTransform()</code> returned a longer text than its output holds.</dd></div>
+      <div><dt><code>Error</code></dt><dd>Only on the web. Blood stopped without a trap code, for example after a stack overflow, or it had no memory for an array.</dd></div>
       <div><dt><code>UnsatisfiedLinkError</code></dt><dd>The JVM library started on a system other than macOS on Apple silicon.</dd></div>
     </dl>
   </section>
@@ -150,16 +168,18 @@
       <div><dt><code>probe_half: Marrow does not support the result 'blood_f16'. Add exclude("probe_half")</code></dt><dd>Exclude the export, or give it a type from the <a href="index.html#types">type table</a>.</dd></div>
       <div><dt><code>Kotlin function name 'aB' repeated in 'demo' for demo_a__b, demo_a_b. Set another kotlinName for all but one</code></dt><dd>Two exports would get the same Kotlin name. Rename one with <code>kotlinName</code>.</dd></div>
       <div><dt><code>The Blood exports of 'probe' differ between targets</code></dt><dd>Export the same functions for every target, or exclude the ones that differ.</dd></div>
-      <div><dt><code>Marrow 0.0.28-0.3.0 is locked to Blood 0.0.28</code></dt><dd>Something asks for another compiler. The message names the file or variable. Change it to <code>0.0.28</code> or remove it.</dd></div>
+      <div><dt><code>Marrow 0.0.28-0.4.0 is locked to Blood 0.0.28</code></dt><dd>Something asks for another compiler. The message names the file or variable. Change it to <code>0.0.28</code> or remove it.</dd></div>
       <div><dt><code>Marrow needs the Android NDK 30.0.16248370 for the Android library</code></dt><dd>Run <code>sdkmanager "ndk;30.0.16248370"</code>, or set <code>ndkVersion</code> to an NDK that you have.</dd></div>
+      <div><dt><code>BLOOD_WASM_LD is '/missing/wasm-ld', which is not an executable file</code></dt><dd>Set the variable to the full path of <code>wasm-ld</code>, or unset it. Marrow then selects the linker.</dd></div>
+      <div><dt><code>wasm-ld: error: module.wasm.lto..o: undefined symbol: getentropy</code></dt><dd>The Blood code needs a C function that a web build doesn’t have. C libraries, files, the clock and random numbers need such functions. Do this in Kotlin and pass the values to Blood.</dd></div>
       <div><dt><code>Install a full JDK or set marrow.jdkHome</code></dt><dd>Some JDKs, such as the one in Android Studio, have no JNI headers. Install a full JDK.</dd></div>
-      <div><dt><code>Marrow does not support the Kotlin target 'mingwX64'</code></dt><dd>Remove the target from this module. Marrow supports <a href="index.html#targets">seven targets</a>.</dd></div>
+      <div><dt><code>Marrow does not support the Kotlin target 'mingwX64'</code></dt><dd>Remove the target from this module. Marrow supports <a href="index.html#targets">nine targets</a>.</dd></div>
     </dl>
   </section>
 </main>
 </div>
 <footer>
-  <p><a href="index.html">Marrow</a> 0.3.0 has an MIT license.</p>
+  <p><a href="index.html">Marrow</a> 0.4.0 has an MIT license.</p>
   <ul>
     <li><a href="index.html#setup">Set up Marrow</a></li>
     <li><a href="docs/index.html">Marrow docs</a></li>

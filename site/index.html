@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Marrow: call Blood code from Kotlin Multiplatform</title>
-<meta name="description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for seven targets and generates the Kotlin object that calls it.">
+<meta name="description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for nine targets, including the web, and generates the Kotlin object that calls it.">
 <link rel="canonical" href="https://marrow.staticvar.dev/">
 <meta property="og:site_name" content="Marrow">
 <meta property="og:locale" content="en_US">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://marrow.staticvar.dev/">
 <meta property="og:title" content="Marrow: call Blood code from Kotlin Multiplatform">
-<meta property="og:description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for seven targets and generates the Kotlin object that calls it.">
+<meta property="og:description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for nine targets, including the web, and generates the Kotlin object that calls it.">
 <meta property="og:image" content="https://marrow.staticvar.dev/img/marrow-home.png">
 <meta property="og:image:secure_url" content="https://marrow.staticvar.dev/img/marrow-home.png">
 <meta property="og:image:type" content="image/png">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="Marrow share card with the words: Call Blood code from Kotlin.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Marrow: call Blood code from Kotlin Multiplatform">
-<meta name="twitter:description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for seven targets and generates the Kotlin object that calls it.">
+<meta name="twitter:description" content="Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for nine targets, including the web, and generates the Kotlin object that calls it.">
 <meta name="twitter:image" content="https://marrow.staticvar.dev/img/marrow-home.png">
 <meta name="twitter:image:alt" content="Marrow share card with the words: Call Blood code from Kotlin.">
 <meta name="theme-color" content="#d6d1c9">
@@ -63,7 +63,7 @@
       <span class="slice s6"><img src="img/slice-6.webp" srcset="img/slice-6-small.webp 328w, img/slice-6.webp 657w" sizes="(max-width: 760px) 34vw, 20vw" width="657" height="888" alt=""></span>
     </div>
   </div>
-  <p class="context">Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for each target and generates the Kotlin object that calls it.</p>
+  <p class="context">Marrow is a Gradle plugin for Kotlin Multiplatform. It compiles your Blood package for nine targets, including the web, and generates the Kotlin object that calls it.</p>
   <div class="action"><a class="ts-button" href="#setup">Set up Marrow</a></div>
 </header>
 
@@ -90,7 +90,7 @@ pub fn celsius_to_fahrenheit(
   <!-- temperature: written by demos/build.mjs -->
   <div data-bw-island="demo" data-bw-props="7e9a0e7fd46f58df0000000000000000" data-bw-build="1" data-bw-src="wasm/demos.wasm" data-bw-boot="manual"><div class="thermometer"><p class="reading in"><output id="celsius-out" for="celsius">37</output> °C</p><div class="tube"><label class="hidden" for="celsius">Temperature in degrees Celsius</label><input id="celsius" disabled type="range" min="-40" max="100" step="1" autocomplete="off" aria-valuetext="37 degrees Celsius is 98.6 degrees Fahrenheit" style="--fill: calc(1.375rem + (100% - 2.75rem) * 77 / 140)" value="37"><div class="ticks" aria-hidden="true"><span style="--at: 0">−40</span><span style="--at: 28.571">0</span><span style="--at: 100">100</span></div></div><p class="reading out"><output id="fahrenheit-out" for="celsius">98.6</output> °F</p></div></div><!-- /temperature -->
   <div class="note states">
-    <p class="is-live">The code is from the starter sample. Your browser runs it here as WebAssembly. The demos on this page use <a href="https://github.com/anomalyco/blood-web">blood-web</a>, not Marrow.</p>
+    <p class="is-live">The code is from the starter sample. Your browser runs it here as WebAssembly. The demos on this page use <a href="https://github.com/anomalyco/blood-web">blood-web</a>, not Marrow. For your own web app, Marrow generates <a href="docs/index.html#web">direct bindings for Kotlin/JS and Kotlin/Wasm</a>.</p>
     <p class="is-still">The code is from the starter sample. It made this result when the page was built. The slider needs JavaScript and WebAssembly.</p>
     <p class="is-stopped">The code is from the starter sample. It isn’t running now, so the slider is off. Reload the page to try again.</p>
   </div>
@@ -121,11 +121,11 @@ pub fn celsius_to_fahrenheit(
     </li>
     <li data-layer="lattice">
       <h3>C code connects it to Kotlin</h3>
-      <p>Marrow writes this adapter. It uses JNI on the JVM and Android, and cinterop on Apple and Linux targets.</p>
+      <p>Marrow writes this adapter. It uses JNI on the JVM and Android, and cinterop on Apple and Linux targets. The web targets need no C code. Their generated Kotlin calls the WebAssembly module directly.</p>
       <p class="made"><code>linkJniJvm</code> writes <code>libstarter_jni.dylib</code></p>
     </li>
     <li data-layer="ring">
-      <h3>A Kotlin object wraps the C code</h3>
+      <h3>A Kotlin object wraps it for every target</h3>
       <p>Marrow reads the header and writes one object for common code, with an implementation for each platform.</p>
       <p class="made"><code>generateMarrowBindings</code> writes <code>Starter.kt</code></p>
     </li>
@@ -139,19 +139,19 @@ pub fn celsius_to_fahrenheit(
 
 <section class="targets" id="targets">
   <div class="intro">
-    <h2>Every target runs the same Blood code</h2>
-    <p class="lead">Pick a slice to see what the build makes. If two targets export different functions, it stops and prints both declarations.</p>
+    <h2>Nine targets run the same Blood code</h2>
+    <p class="lead">iOS and Linux have two targets each. Pick a slice to see what the build makes. If two targets export different functions, it stops and prints both declarations.</p>
   </div>
   <fieldset class="bone pick" data-bone="pick">
-    <legend class="hidden">Kotlin target</legend>
+    <legend class="hidden">Platform</legend>
     <img class="shadow" src="img/shadow.webp" width="700" height="380" alt="" loading="lazy">
       <label class="slice s0"><input type="radio" name="target" value="jvm"><img src="img/slice-0.webp" srcset="img/slice-0-small.webp 314w, img/slice-0.webp 628w" sizes="(max-width: 760px) 34vw, 20vw" width="628" height="920" alt="" loading="lazy"><span>JVM</span></label>
       <label class="slice s1"><input type="radio" name="target" value="macos"><img src="img/slice-1.webp" srcset="img/slice-1-small.webp 258w, img/slice-1.webp 516w" sizes="(max-width: 760px) 34vw, 20vw" width="516" height="764" alt="" loading="lazy"><span>macOS</span></label>
-      <label class="slice s2"><input type="radio" name="target" value="ios-sim"><img src="img/slice-2.webp" srcset="img/slice-2-small.webp 231w, img/slice-2.webp 462w" sizes="(max-width: 760px) 34vw, 20vw" width="462" height="473" alt="" loading="lazy"><span>iOS simulator</span></label>
-      <label class="slice s3"><input type="radio" name="target" value="ios" checked><img src="img/slice-3.webp" srcset="img/slice-3-small.webp 223w, img/slice-3.webp 446w" sizes="(max-width: 760px) 34vw, 20vw" width="446" height="432" alt="" loading="lazy"><span>iOS</span></label>
-      <label class="slice s4"><input type="radio" name="target" value="android"><img src="img/slice-4.webp" srcset="img/slice-4-small.webp 227w, img/slice-4.webp 454w" sizes="(max-width: 760px) 34vw, 20vw" width="454" height="433" alt="" loading="lazy"><span>Android</span></label>
-      <label class="slice s5"><input type="radio" name="target" value="linux-x64"><img src="img/slice-5.webp" srcset="img/slice-5-small.webp 248w, img/slice-5.webp 495w" sizes="(max-width: 760px) 34vw, 20vw" width="495" height="629" alt="" loading="lazy"><span>Linux x64</span></label>
-      <label class="slice s6"><input type="radio" name="target" value="linux-arm64"><img src="img/slice-6.webp" srcset="img/slice-6-small.webp 328w, img/slice-6.webp 657w" sizes="(max-width: 760px) 34vw, 20vw" width="657" height="888" alt="" loading="lazy"><span>Linux ARM64</span></label>
+      <label class="slice s2"><input type="radio" name="target" value="ios" checked><img src="img/slice-2.webp" srcset="img/slice-2-small.webp 231w, img/slice-2.webp 462w" sizes="(max-width: 760px) 34vw, 20vw" width="462" height="473" alt="" loading="lazy"><span>iOS</span></label>
+      <label class="slice s3"><input type="radio" name="target" value="android"><img src="img/slice-3.webp" srcset="img/slice-3-small.webp 223w, img/slice-3.webp 446w" sizes="(max-width: 760px) 34vw, 20vw" width="446" height="432" alt="" loading="lazy"><span>Android</span></label>
+      <label class="slice s4"><input type="radio" name="target" value="linux"><img src="img/slice-4.webp" srcset="img/slice-4-small.webp 227w, img/slice-4.webp 454w" sizes="(max-width: 760px) 34vw, 20vw" width="454" height="433" alt="" loading="lazy"><span>Linux</span></label>
+      <label class="slice s5"><input type="radio" name="target" value="js"><img src="img/slice-5.webp" srcset="img/slice-5-small.webp 248w, img/slice-5.webp 495w" sizes="(max-width: 760px) 34vw, 20vw" width="495" height="629" alt="" loading="lazy"><span>Kotlin/JS</span></label>
+      <label class="slice s6"><input type="radio" name="target" value="wasm-js"><img src="img/slice-6.webp" srcset="img/slice-6-small.webp 328w, img/slice-6.webp 657w" sizes="(max-width: 760px) 34vw, 20vw" width="657" height="888" alt="" loading="lazy"><span>Kotlin/Wasm</span></label>
   </fieldset>
   <div class="details" aria-live="polite">
       <dl class="for-jvm">
@@ -167,17 +167,11 @@ pub fn celsius_to_fahrenheit(
         <div><dt>You ship it as</dt><dd>Part of the klib</dd></div>
         <div><dt>It runs on</dt><dd>macOS 15 or later, Apple silicon</dd></div>
       </dl>
-      <dl class="for-ios-sim">
-        <div><dt>In your build script</dt><dd><code>iosSimulatorArm64()</code></dd></div>
-        <div><dt>Blood builds</dt><dd>A static library for <code>ios-sim-arm64</code></dd></div>
-        <div><dt>You ship it as</dt><dd>Part of the klib</dd></div>
-        <div><dt>It runs on</dt><dd>iOS 17.4 or later, on Apple silicon</dd></div>
-      </dl>
       <dl class="for-ios">
-        <div><dt>In your build script</dt><dd><code>iosArm64()</code></dd></div>
-        <div><dt>Blood builds</dt><dd>A static library for <code>ios-arm64</code></dd></div>
+        <div><dt>In your build script</dt><dd><code>iosArm64()</code></dd><dd><code>iosSimulatorArm64()</code></dd></div>
+        <div><dt>Blood builds</dt><dd>Static libraries for <code>ios-arm64</code> and <code>ios-sim-arm64</code></dd></div>
         <div><dt>You ship it as</dt><dd>Part of the klib, then of your framework</dd></div>
-        <div><dt>It runs on</dt><dd>iOS 17.4 or later</dd></div>
+        <div><dt>It runs on</dt><dd>iOS 17.4 or later. The simulator needs Apple silicon.</dd></div>
       </dl>
       <dl class="for-android">
         <div><dt>In your build script</dt><dd><code>android { }</code></dd></div>
@@ -186,19 +180,26 @@ pub fn celsius_to_fahrenheit(
         <div><dt>It runs on</dt><dd>API level 28 or later, 64-bit ARM</dd></div>
         <div><dt>The build also needs</dt><dd>Android NDK 30.0.16248370, or the one you set</dd></div>
       </dl>
-      <dl class="for-linux-x64">
-        <div><dt>In your build script</dt><dd><code>linuxX64()</code></dd></div>
-        <div><dt>Blood builds</dt><dd>A static library for <code>linux-x64</code></dd></div>
+      <dl class="for-linux">
+        <div><dt>In your build script</dt><dd><code>linuxX64()</code></dd><dd><code>linuxArm64()</code></dd></div>
+        <div><dt>Blood builds</dt><dd>Static libraries for <code>linux-x64</code> and <code>linux-arm64</code></dd></div>
         <div><dt>You ship it as</dt><dd>Part of the klib</dd></div>
-        <div><dt>It runs on</dt><dd>Any x86-64 processor</dd></div>
+        <div><dt>It runs on</dt><dd>Any x86-64 or ARMv8 processor</dd></div>
         <div><dt>The build also needs</dt><dd>The LLVM that Kotlin/Native downloads</dd></div>
       </dl>
-      <dl class="for-linux-arm64">
-        <div><dt>In your build script</dt><dd><code>linuxArm64()</code></dd></div>
-        <div><dt>Blood builds</dt><dd>A static library for <code>linux-arm64</code></dd></div>
-        <div><dt>You ship it as</dt><dd>Part of the klib</dd></div>
-        <div><dt>It runs on</dt><dd>Any ARMv8 processor</dd></div>
-        <div><dt>The build also needs</dt><dd>The LLVM that Kotlin/Native downloads</dd></div>
+      <dl class="for-js">
+        <div><dt>In your build script</dt><dd><code>js { }</code></dd><dd><a href="docs/index.html#web">Add the web targets</a></dd></div>
+        <div><dt>Blood builds</dt><dd>One WebAssembly module for <code>js</code> and <code>wasmJs</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Part of the klib, with no extra file to host</dd></div>
+        <div><dt>It runs on</dt><dd>Node.js and recent browsers, tested in Chrome</dd></div>
+        <div><dt>The build also needs</dt><dd><code>wasm-ld</code>, which Marrow downloads if needed</dd></div>
+      </dl>
+      <dl class="for-wasm-js">
+        <div><dt>In your build script</dt><dd><code>wasmJs { }</code></dd><dd><a href="docs/index.html#web">Add the web targets</a></dd></div>
+        <div><dt>Blood builds</dt><dd>One WebAssembly module for <code>js</code> and <code>wasmJs</code></dd></div>
+        <div><dt>You ship it as</dt><dd>Part of the klib, with no extra file to host</dd></div>
+        <div><dt>It runs on</dt><dd>Node.js and recent browsers, tested in Chrome</dd></div>
+        <div><dt>The build also needs</dt><dd><code>wasm-ld</code>, which Marrow downloads if needed</dd></div>
       </dl>
   </div>
 </section>
@@ -307,7 +308,7 @@ function("words_tidy") { textTransform() }</code></pre>
         <p>Exclude the export in the marrow block, or change its type in Blood.</p>
       </div>
     </div>
-    <p class="note">Every result is from a build with Marrow 0.3.0 and Blood 0.0.28. The <a href="https://github.com/static-var/Marrow/tree/main/samples">samples are on GitHub</a>. For your own functions, run <code>./gradlew generateMarrowBindings</code> and look in <code>build/marrow</code>.</p>
+    <p class="note">Every result is from a build with Marrow 0.4.0 and Blood 0.0.28. The <a href="https://github.com/static-var/Marrow/tree/main/samples">samples are on GitHub</a>. For your own functions, run <code>./gradlew generateMarrowBindings</code> and look in <code>build/marrow</code>.</p>
   </div>
   <div class="map">
     <h3>Blood types in Kotlin</h3>
@@ -362,7 +363,7 @@ function("words_tidy") { textTransform() }</code></pre>
     <div class="intro">
       <h2>When Blood traps, Kotlin throws</h2>
       <p class="lead">The message names the reason and the exported function. The next call works as usual.</p>
-      <p class="note"><a href="https://github.com/static-var/Marrow/blob/16ec622686e701c75442aacd831fff7cf4760291/marrow-plugin/src/test/resources/smoke/src/commonTest/kotlin/ProbeTest.kt#L89-L104">One of Marrow’s tests</a> makes these four calls on the JVM and macOS and checks each message. This page shows the recorded exceptions.</p>
+      <p class="note"><a href="https://github.com/static-var/Marrow/blob/16ec622686e701c75442aacd831fff7cf4760291/marrow-plugin/src/test/resources/smoke/src/commonTest/kotlin/ProbeTest.kt#L89-L104">One of Marrow’s tests</a> makes these four calls on the JVM, macOS and both web targets, and checks each message. This page shows the recorded exceptions.</p>
     </div>
     <fieldset class="choices">
       <legend class="hidden">Cause of the trap</legend>
@@ -431,7 +432,7 @@ Probe.expectByte(0u, values, 9u)</code></p>
 
 <section class="version" id="version">
   <h2>The plugin version names its compiler</h2>
-  <p class="number" aria-label="Version 0.0.28-0.3.0"><span>0.0.28<small>Blood compiler</small></span><span aria-hidden="true">-</span><span>0.3.0<small>Marrow</small></span></p>
+  <p class="number" aria-label="Version 0.0.28-0.4.0"><span>0.0.28<small>Blood compiler</small></span><span aria-hidden="true">-</span><span>0.4.0<small>Marrow</small></span></p>
   <div class="facts">
     <p>You don’t install Blood. The first build downloads this exact release and keeps it in your Gradle user home.</p>
     <p>Before Marrow uses the compiler, it checks a SHA-256 digest that covers every file. If a file differs, it installs the release again.</p>
@@ -445,7 +446,8 @@ Probe.expectByte(0u, values, 9u)</code></p>
     <div><dt>You build on a Mac</dt><dd>The build needs Apple silicon and an ARM64 JDK. It stops on Linux, Windows and Intel Macs.</dd></div>
     <div><dt>The JVM library is for Macs too</dt><dd>It loads on Apple silicon only. For a Linux machine, use <code>linuxX64()</code> or <code>linuxArm64()</code>.</dd></div>
     <div><dt>Android is 64-bit ARM</dt><dd>The AAR has an <code>arm64-v8a</code> library and needs API level 28 or later.</dd></div>
-    <div><dt>Seven targets, no others</dt><dd>Windows, watchOS, tvOS, JavaScript and WebAssembly targets stop the build.</dd></div>
+    <div><dt>No system access on the web</dt><dd>In <code>js</code> and <code>wasmJs</code> builds, Blood can’t use files, the clock or random numbers. Do this in Kotlin, and pass the values to Blood.</dd></div>
+    <div><dt>Nine targets, no others</dt><dd>Windows, watchOS, tvOS and <code>wasmWasi</code> targets stop the build.</dd></div>
     <div><dt>Numbers, booleans and slices</dt><dd>Marrow can’t bind callbacks, structs, <code>f16</code> or slices of <code>bool</code>. The build names the export so that you can exclude it.</dd></div>
   </dl>
 </section>
@@ -485,7 +487,7 @@ rootProject.name = "starter"</code></pre>
         <button type="button" class="copy" data-copy="file">Copy file</button>
         <pre tabindex="0"><code>plugins {
     kotlin("multiplatform") version "2.5.0"
-    id("dev.staticvar.marrow") version "0.0.28-0.3.0"
+    id("dev.staticvar.marrow") version "0.0.28-0.4.0"
 }
 
 marrow {
@@ -543,6 +545,7 @@ class TemperatureTest {
   <div class="run">
     <p>Run this in the same directory. The first build downloads Blood 0.0.28.</p>
     <p class="command"><code>./gradlew jvmTest</code><button type="button" class="copy" data-copy="command">Copy command</button></p>
+    <p class="web">For a web app, add <code>js { browser() }</code> and <code>wasmJs { browser() }</code> to the <code>kotlin</code> block. The docs show <a href="docs/index.html#web">how to add and test both targets</a>.</p>
   </div>
   <div class="bone" data-bone="close" role="img" aria-label="The seven slices close into one bone.">
     <img class="shadow" src="img/shadow.webp" width="700" height="380" alt="" loading="lazy">
@@ -563,7 +566,7 @@ class TemperatureTest {
 <p class="hidden" role="status" id="status"></p>
 
 <footer>
-  <p><a href="#top">Marrow</a> 0.3.0 has an MIT license.</p>
+  <p><a href="#top">Marrow</a> 0.4.0 has an MIT license.</p>
   <ul>
     <li><a href="docs/index.html">Marrow docs</a></li>
     <li><a href="reference.html">Reference</a></li>

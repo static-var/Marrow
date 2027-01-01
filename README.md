@@ -1,11 +1,11 @@
 # Marrow
 
-Marrow is a Gradle plugin that lets you call [Blood](https://github.com/anomalyco/blood) code from Kotlin Multiplatform. You export functions from a Blood package. Marrow compiles the package, generates a Kotlin binding for each export, and links the native code. You write no JNI or cinterop code.
+Marrow is a Gradle plugin that lets you call [Blood](https://github.com/anomalyco/blood) code from Kotlin Multiplatform. You export functions from a Blood package. Marrow compiles the package, generates a Kotlin binding for each export, and links the native code. You write no JNI, cinterop, or JavaScript code.
 
-It works with Android, iOS, macOS, Linux, and the JVM on macOS. Builds need an Apple silicon Mac. The [Marrow docs](https://marrow.staticvar.dev/docs/) have a [quick start](https://marrow.staticvar.dev/docs/#quickstart) and help with [build problems](https://marrow.staticvar.dev/docs/#troubleshooting).
+It works with Android, iOS, macOS, Linux, and the JVM on macOS. It also works with Kotlin/JS and Kotlin/Wasm, in browsers and in Node.js. Builds need an Apple silicon Mac. The [Marrow docs](https://marrow.staticvar.dev/docs/) have a [quick start](https://marrow.staticvar.dev/docs/#quickstart) and help with [build problems](https://marrow.staticvar.dev/docs/#troubleshooting).
 
 > [!WARNING]
-> Marrow `0.0.28-0.3.0` is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
+> Marrow `0.0.28-0.4.0` is a developer preview. Blood is pre-alpha and can break compatibility in any release before 1.0. Test your bindings each time you upgrade.
 
 ## Add Marrow to your project
 
@@ -46,7 +46,7 @@ your-module/
    ```kotlin
    plugins {
        kotlin("multiplatform") version "2.5.0"
-       id("dev.staticvar.marrow") version "0.0.28-0.3.0"
+       id("dev.staticvar.marrow") version "0.0.28-0.4.0"
    }
 
    marrow {
@@ -118,6 +118,8 @@ The last command runs the [test](samples/starter/src/commonTest/kotlin/Temperatu
 
 To see that the tests call Blood, change `32.0` to `30.0` in [`temperature.blood`](samples/starter/blood/temperature.blood) and run the last command again. Both `jvmTest` and `macosArm64Test` fail. Undo the change and both pass again.
 
+To run the same test in a browser and in Node.js, [add the web targets](#add-web-targets).
+
 To run the starter with a plugin that you build from this checkout, publish the plugin to a local directory. Then pass the absolute path of that directory as `marrow.repository`.
 
 ```sh
@@ -183,6 +185,61 @@ The text overloads are extension functions. If you call one from another Kotlin 
 
 You can exclude a symbol that only some targets export. For this reason, Marrow does not report an excluded symbol that it cannot find. Check the spelling.
 
+## Add web targets
+
+Marrow supports the `js` and `wasmJs` targets, in browsers and in Node.js. To add both to the [starter](samples/starter), replace the `kotlin` block in its `build.gradle.kts`. The Blood files, `Temperature.kt`, and the test do not change.
+
+```kotlin
+kotlin {
+    jvm()
+    macosArm64()
+    js {
+        browser()
+        nodejs()
+    }
+    wasmJs {
+        browser()
+        nodejs()
+    }
+    sourceSets.commonTest.dependencies { implementation(kotlin("test")) }
+}
+```
+
+Run the test in Node.js. You do not need to install Node.js, because Gradle downloads it.
+
+```sh
+./gradlew -p samples/starter jsNodeTest wasmJsNodeTest --continue
+```
+
+Install Chrome, and run the same test in a browser.
+
+```sh
+./gradlew -p samples/starter jsBrowserTest wasmJsBrowserTest --continue
+```
+
+Gradle also creates `kotlin-js-store/yarn.lock`. Commit this file with your project.
+
+To build for the web, Blood needs a program named `wasm-ld`. You do not need to install it. Marrow selects it in this order.
+
+1. If you set the environment variable `BLOOD_WASM_LD` to the full path of a `wasm-ld`, Marrow uses that file and does not check its version.
+2. Otherwise, Marrow checks only the first executable `wasm-ld` on your `PATH`. It uses that one if it is from LLD 23 or later.
+3. Otherwise, Marrow uses LLD 23.1.8 from your Gradle user home. If it is not there, Marrow downloads it.
+
+The download is a pinned archive of the official Rust compiler. Marrow checks its SHA-256 digest and unpacks only the linker files, so you do not need to set up Rust. An offline build stops if it needs this linker and the Gradle user home does not have it. Build for the web once online first, or use one of the other two options.
+
+You call the same generated object, with the same [supported types](#supported-types). These points are different on the web.
+
+- **Your app contains the Blood module.** Marrow puts the WebAssembly module into the generated Kotlin code, so you do not host or load a separate file for it. Calls return their result directly. The first call also compiles the module, and its thread waits for that.
+- **Each call copies its arrays.** Marrow copies every array to Blood before the call, and copies the `mut` arrays back after it.
+- **A trap resets the Blood package.** It throws the same exception as on the other targets, and the next call works. But that call starts with new memory, so data that your Blood code kept between calls is gone.
+- **The bits of a `NaN` can change.** The value is still `NaN`. Check it with `isNaN()`, not with `toRawBits()`.
+- **Blood code has no access to the system.** It cannot call a C library or a JavaScript function, open a file, read the clock, or get random numbers. Do this in Kotlin, and pass the values to Blood.
+- **Marrow does not support `wasmWasi`.** The build stops if your module has this target.
+
+The docs explain these points and [what a browser needs](https://marrow.staticvar.dev/docs/#web-browsers) in more detail. If your page has a Content Security Policy that blocks WebAssembly, add `'wasm-unsafe-eval'` to its `script-src` list.
+
+Marrow does not use [blood-web](https://github.com/anomalyco/blood-web), a framework for web pages in Blood, and your app does not need it. Only the demos on the [Marrow website](https://marrow.staticvar.dev/) use blood-web.
+
 ## Set up an Android app
 
 1. Install the NDK that Marrow uses.
@@ -229,6 +286,8 @@ Your Blood code can call a C library that the system does not link by default, s
 
 - **JVM and Android.** Blood links a shared library, so name the C library in the `ffi` value of `package.blood`. Use `macos: Link { libs: ["z"] }` for the JVM. Use `common: Link { libs: ["z"] }` for Android.
 
+- **Web.** A web build cannot use a C library. It also stops if `package.blood` names one under `common`, so one Blood package cannot link a C library for Android and also have a web target.
+
 The `macos` value also applies to `macosArm64()`, and the `common` value applies to every target. For this reason, one Blood package cannot link an extra C library for both `jvm()` and `macosArm64()`. It also cannot link one for both Android and a Kotlin/Native target.
 
 ## Upgrade from Marrow 0.2
@@ -250,7 +309,7 @@ If you already set `objectName`, change only the version. Otherwise, calls to `B
 
 Marrow 0.1.0 needed a `BindingSpec` with one `BoundFunction` for each function. Since version 0.2.0, Marrow reads the functions from the C header that Blood writes. If you already use 0.2, follow [the steps for that version](#upgrade-from-marrow-02).
 
-1. Set the version of `dev.staticvar.marrow` to `0.0.28-0.3.0`. If you use `dev.staticvar.marrow.host-test`, set the same version there.
+1. Set the version of `dev.staticvar.marrow` to `0.0.28-0.4.0`. If you use `dev.staticvar.marrow.host-test`, set the same version there.
 2. Set `library` and `kotlinPackage` in the `marrow` block to the values from your `BindingSpec`.
 3. Set `objectName` to the object name from your `BindingSpec`. You can leave it out if that name is the `library` name in PascalCase. If your package is not in `blood`, keep your `source` line.
 4. For each function that uses an option in this table, add a `function("symbol") { }` block.
@@ -297,7 +356,7 @@ A different Kotlin loop can be much faster. In a separate Kotlin/Native test at 
 - **Timed work.** The Blood time includes the whole Marrow call, with its array checks and the JNI or cinterop bridge. Both sides reuse arrays that were allocated before the timer started.
 - **Checks.** The benchmark compares every output byte of the two versions before and after the timed rounds. The script rejects the results if the medians or upper quartiles vary too much.
 
-These numbers describe one filter on one Mac. The Kotlin side is a portable loop on one thread, without manual unrolling or SIMD code. The benchmark does not measure phones, first calls, array allocation, or a complete app. Measure your own function before you move it to Blood.
+These numbers describe one filter on one Mac. The Kotlin side is a portable loop on one thread, without manual unrolling or SIMD code. The benchmark does not measure phones, the web targets, first calls, array allocation, or a complete app. Measure your own function before you move it to Blood.
 
 ### Run the benchmark
 
@@ -311,11 +370,11 @@ The script prints the median, range, and ratio for each size. It saves one CSV f
 
 ## Compatibility
 
-Version `0.0.28-0.3.0` is the developer preview of Marrow 0.3.0 for Blood 0.0.28. Each plugin version uses only one Blood release, because the generated code depends on its header and runtime. To change the Blood version, change the plugin version.
+Version `0.0.28-0.4.0` is the developer preview of Marrow 0.4.0 for Blood 0.0.28. It adds the web targets. To upgrade from 0.3, change only the version. Each plugin version uses only one Blood release, because the generated code depends on its header and runtime. To change the Blood version, change the plugin version.
 
-Marrow downloads the official Blood archive, checks its SHA-256 digest, and keeps it in your Gradle user home. It does not change a Blood version that you installed yourself. If your package, its workspace, or the `BLOOD_TOOLCHAIN` variable asks for a different release, the build stops.
+Marrow downloads the official Blood archive, checks its SHA-256 digest, and keeps it in your Gradle user home. It does the same with the linker for the web targets when it [needs to download one](#add-web-targets). Marrow does not change a Blood version that you installed yourself. If your package, its workspace, or the `BLOOD_TOOLCHAIN` variable asks for a different release, the build stops.
 
-Marrow is tested with Gradle 9.9.3, Kotlin 2.5.0, and Android Gradle Plugin 9.5.3. Every build needs an Apple silicon Mac and an ARM64 JDK, also for Android and Linux targets. Marrow supports these targets.
+Marrow is tested with Gradle 9.9.3, Kotlin 2.5.0, and Android Gradle Plugin 9.5.3. Every build needs an Apple silicon Mac and an ARM64 JDK, also for Android, Linux, and web targets. Marrow supports these nine targets.
 
 | Kotlin target | Runs on | Also needed to build |
 |---|---|---|
@@ -325,12 +384,18 @@ Marrow is tested with Gradle 9.9.3, Kotlin 2.5.0, and Android Gradle Plugin 9.5.
 | `iosSimulatorArm64()` | iOS 17.4 or later, in a simulator on Apple silicon | Nothing else |
 | `macosArm64()` | macOS 15 or later, Apple silicon only | Nothing else |
 | `linuxX64()`, `linuxArm64()` | Linux, tested with glibc 2.36 | Nothing else |
+| `js { }` | Node.js and browsers, tested in Chrome, Firefox, and a macOS `WKWebView` | `wasm-ld`, which Marrow downloads if needed |
+| `wasmJs { }` | Node.js and [browsers that support Kotlin/Wasm](https://kotlinlang.org/docs/wasm-faq.html#which-browsers-support-kotlin-wasm), tested in Chrome, Firefox, and a macOS `WKWebView` | `wasm-ld`, which Marrow downloads if needed |
 
 - The JVM library does not load on Linux, Windows, or Intel Macs. The Linux targets are for Kotlin/Native programs.
 - The Android target needs the `com.android.kotlin.multiplatform.library` plugin. The native code does not run on x86 emulators or 32-bit devices. See [how to set up an Android app](#set-up-an-android-app).
-- JavaScript, WebAssembly, Windows, and Intel Apple targets stop the build with an error.
+- The web targets have [their own limits](#add-web-targets).
+- Both web targets are tested in Node.js and Chrome on every change. Marrow 0.4.0 was also tested in Firefox and in a macOS `WKWebView`, which uses WebKit, but not in Safari itself.
+- All other targets, such as `wasmWasi`, Windows, and Intel Apple targets, stop the build with an error.
 
 ## Supported types
+
+Every target supports the same types.
 
 | Blood | Kotlin |
 |---|---|
@@ -345,7 +410,7 @@ Functions return one scalar or nothing. To get an array back, pass one for Blood
 ## Limits to plan for
 
 - **Traps become exceptions.** A trap is a Blood runtime error, such as a division by zero. Marrow throws `ArithmeticException` with a message like `Blood runtime trap: code 2 (division_by_zero) in marrow_divide`. Ignore the contents of output arrays after an exception.
-- **Traps can leak memory.** A trap skips Blood cleanup and leaks the heap memory that the call still held. Some traps end the whole process. Check input before the call.
+- **Traps can leak memory.** A trap skips Blood cleanup and leaks the heap memory that the call still held. Some traps end the whole process. On the web, [the next call starts with new memory](#add-web-targets) instead. Check input before the call.
 - **Arrays must stay separate.** If you pass the same array as input and output, Marrow throws `IllegalArgumentException`. Do not use an array on another thread until the call returns.
 - **Offsets must be in the array.** An offset can be from 0 to the array size. Any other offset throws `IllegalArgumentException`.
 - **Blood borrows arrays for one call.** The C header looks the same for a slice and for a raw pointer with a length. If an export has a number pointer `data_ptr` and then a `size_t` named `data_len`, Marrow binds them as one array. Blood must not keep the pointer after the call. The pointer can be null if the array is empty. Exclude an export that does not follow these rules.
@@ -358,7 +423,7 @@ Functions return one scalar or nothing. To get an array back, pass one for Blood
 Android host tests run on the Mac, so they need the macOS version of your Blood library. A module that applies `dev.staticvar.marrow` already has it. If an Android module depends on that module but has no Blood package of its own, add [`dev.staticvar.marrow.host-test`](https://plugins.gradle.org/plugin/dev.staticvar.marrow.host-test) to its `plugins` block.
 
 ```kotlin
-id("dev.staticvar.marrow.host-test") version "0.0.28-0.3.0"
+id("dev.staticvar.marrow.host-test") version "0.0.28-0.4.0"
 ```
 
 Use the same version for both Marrow plugins.
@@ -368,7 +433,8 @@ This works for project dependencies in the same Gradle build. A published AAR do
 ## More examples
 
 - [Audio](samples/audio) uses three Blood packages in one module. It decodes PCM data and changes its volume. It does not record or play sound.
-- [Words](samples/words) passes Kotlin strings to Blood and builds for every target in the table.
+- [Words](samples/words) passes Kotlin strings to Blood and builds for every target in the table except the web targets.
+- [Web](samples/web) runs the words sample and the type tests of Marrow in Node.js and Chrome.
 - [Grayscale filter](native/filter.blood) reads and writes byte arrays. Its [Kotlin API](src/commonMain/kotlin/Marrow.kt) checks the array sizes before each call. That API is an object named `Marrow`, so [the build](build.gradle.kts) sets `objectName = "Bindings"` to give the generated object a different name.
 
 ## License

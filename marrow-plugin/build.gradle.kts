@@ -7,7 +7,7 @@ plugins {
     id("com.gradle.plugin-publish") version "2.1.1"
 }
 
-val marrowVersion = "0.3.0"
+val marrowVersion = "0.4.0"
 val bloodVersion = providers.gradleProperty("marrow.bloodVersion").get()
 val bloodReleases = fileTree("releases") { include("*.properties") }.associateBy { it.nameWithoutExtension }
 val bloodRelease = requireNotNull(bloodReleases[bloodVersion]) {
@@ -50,7 +50,7 @@ gradlePlugin {
         displayName = "Marrow"
         description = project.description
         implementationClass = "dev.staticvar.marrow.MarrowPlugin"
-        tags = listOf("blood", "kotlin", "kotlin-multiplatform", "native", "bindings", "jni", "android", "ios")
+        tags = listOf("blood", "kotlin", "kotlin-multiplatform", "native", "bindings", "jni", "android", "ios", "kotlin-js", "wasm")
         compatibility { features { configurationCache = true } }
     }
     plugins.create("marrowHostTest") {

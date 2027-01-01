@@ -35,7 +35,7 @@ export async function open() {
     chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
   });
 
-  let granted = false;
+  let granted = false, closing = false;
   /**
    * Opens a page after `prepare`, and waits until each demo runs its Blood code or has stopped.
    * On a `slow` connection, the scripts and the module arrive after the browser has painted the page.
@@ -57,7 +57,8 @@ export async function open() {
       if (m.method === 'Network.requestWillBeSent' && ![site, folder, 'data:'].some(start => m.params.request.url.startsWith(start))) problems.push(`outside request ${m.params.request.url}`);
       if (m.method === 'Fetch.requestPaused') {
         if (slow && /\.(js|wasm)$/.test(m.params.request.url)) await painted;
-        await call('Fetch.fulfillRequest', { requestId: m.params.requestId, ...answer(m.params.request.url, changed) });
+        // The browser can close while the page still waits for files.
+        await call('Fetch.fulfillRequest', { requestId: m.params.requestId, ...answer(m.params.request.url, changed) }).catch(error => { if (!closing) throw error; });
       }
     });
     await Promise.all(['Page', 'Runtime', 'Network'].map(domain => call(domain + '.enable')));
@@ -103,7 +104,7 @@ export async function open() {
     });
     return { call, run, wait, key, click, shot, problems, close: () => send('Target.closeTarget', { targetId }) };
   }
-  const close = async () => { await send('Browser.close').catch(() => {}); await new Promise(done => chrome.exitCode === null ? chrome.once('exit', done) : done()); rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); };
+  const close = async () => { closing = true; await send('Browser.close').catch(() => {}); await new Promise(done => chrome.exitCode === null ? chrome.once('exit', done) : done()); rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); };
   /** Lets pages of the site read the clipboard. */
   const grant = () => { granted = true; };
   return { tab, close, grant };

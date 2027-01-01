@@ -89,6 +89,15 @@
           <li><a href="#validation">Check the input</a></li>
         </ol>
       </li>
+      <li><a href="#web">Web targets</a>
+        <ol>
+          <li><a href="#add-web">Add the web targets</a></li>
+          <li><a href="#web-tests">Run the web tests</a></li>
+          <li><a href="#web-linker">The web linker</a></li>
+          <li><a href="#web-differences">What is different</a></li>
+          <li><a href="#web-browsers">What a browser needs</a></li>
+        </ol>
+      </li>
       <li><a href="#troubleshooting">Troubleshooting</a></li>
       <li><a href="#more-title">More guides and samples</a></li>
     </ol>
@@ -114,7 +123,7 @@
   <figure class="file kotlin">
     <figcaption>build.gradle.kts</figcaption>
     <button type="button" class="copy" aria-label="Copy plugin line">Copy</button>
-    <pre tabindex="0" role="group" aria-label="Plugin line for build.gradle.kts"><code data-copy="plugin line">id("dev.staticvar.marrow") version "0.0.28-0.3.0"
+    <pre tabindex="0" role="group" aria-label="Plugin line for build.gradle.kts"><code data-copy="plugin line">id("dev.staticvar.marrow") version "0.0.28-0.4.0"
 </code></pre>
   </figure>
   <p>Then add these parts. The starter guide has an example of each one.</p>
@@ -125,6 +134,7 @@
     <li><strong>The repositories.</strong> If <a href="#file-settings">settings.gradle.kts</a> has a <code>pluginManagement</code> block with its own repositories, include <code>gradlePluginPortal()</code> there. Your dependency repositories must include <code>mavenCentral()</code>.</li>
   </ul>
   <p>Build with the Gradle wrapper that your project already has. You do not need to install Gradle or clone the Marrow repository. Your Mac needs the other tools under <a href="#requirements">What you need</a>.</p>
+  <p>If your module already has a <code>js</code> or <code>wasmJs</code> target, also read <a href="#web-differences">what is different on the web</a> and <a href="#web-browsers">what a browser needs</a>.</p>
 
   <h3 id="requirements"><a href="#requirements">What you need</a></h3>
   <ul class="list">
@@ -202,7 +212,7 @@ rootProject.name = "starter"
         <button type="button" class="copy" aria-label="Copy build.gradle.kts">Copy</button>
         <pre tabindex="0" role="group" aria-label="build.gradle.kts"><code data-file="build.gradle.kts" data-copy="build.gradle.kts">plugins {
     kotlin("multiplatform") version "2.5.0"
-    id("dev.staticvar.marrow") version "0.0.28-0.3.0"
+    id("dev.staticvar.marrow") version "0.0.28-0.4.0"
 }
 
 marrow {
@@ -284,6 +294,7 @@ class TemperatureTest {
   </div>
   <p>The first build downloads Blood and the Kotlin/Native compiler, so it takes longer. The output ends with <code>BUILD SUCCESSFUL</code>.</p>
   <p>To see that the test calls Blood, change <code>32.0</code> to <code>30.0</code> in <code>temperature.blood</code>. Run the command again. Both <code>jvmTest</code> and <code>macosArm64Test</code> fail. Undo the change, and both pass.</p>
+  <p>To run the same test in a browser and in Node.js, <a href="#web">add the web targets</a>.</p>
   <div class="aside">
     <h4>Get the finished example</h4>
     <p>This is optional. Clone the Marrow repository only if you want the source of the finished starter. Your own projects do not need it. The repository has its own Gradle wrapper, <code>gradlew</code>, so it runs without an installed Gradle.</p>
@@ -680,7 +691,85 @@ object Marrow {
     <li><strong>Enough data.</strong> Marrow does not know that one gray byte needs three RGB bytes. Without this check, a short <code>rgb</code> array causes an error inside Blood.</li>
     <li><strong>Empty output.</strong> There is nothing to convert, so the function does not call Blood.</li>
   </ul>
-  <p>An error inside Blood is called a trap. Marrow throws <code>ArithmeticException</code> for a trap, but some traps end the whole process. A trap can also leak memory, so check the input first.</p>
+  <p>An error inside Blood is called a trap. Marrow throws <code>ArithmeticException</code> for a trap, but some traps end the whole process. A trap can also leak memory, so check the input first. On the web, <a href="#web-differences">the next call starts with new memory</a> instead.</p>
+</section>
+
+<section id="web" aria-labelledby="web-title">
+  <h2 id="web-title"><a href="#web">Web targets</a></h2>
+  <p>Marrow also supports Kotlin/JS and Kotlin/Wasm. Your app can run in a browser or in Node.js. In this part, you add both targets to the starter. The Blood files, <code>Temperature.kt</code>, and the test do not change.</p>
+
+  <h3 id="add-web"><a href="#add-web">Add the web targets</a></h3>
+  <p>In <code>build.gradle.kts</code>, replace the <code>kotlin</code> block with this one. Only the <code>js</code> and <code>wasmJs</code> blocks are new.</p>
+  <figure class="file kotlin">
+    <figcaption>build.gradle.kts</figcaption>
+    <button type="button" class="copy" aria-label="Copy kotlin block">Copy</button>
+    <pre tabindex="0" role="group" aria-label="Kotlin block with the web targets"><code data-copy="kotlin block">kotlin {
+    jvm()
+    macosArm64()
+    js {
+        browser()
+        nodejs()
+    }
+    wasmJs {
+        browser()
+        nodejs()
+    }
+    sourceSets.commonTest.dependencies { implementation(kotlin("test")) }
+}
+</code></pre>
+  </figure>
+  <p><code>js</code> compiles your Kotlin code to JavaScript, and <code>wasmJs</code> compiles it to WebAssembly. You can also add only one of them. Your Blood code always becomes a WebAssembly module, and both targets use the same one. As for the other targets, you build on an Apple silicon Mac.</p>
+
+  <h3 id="web-tests"><a href="#web-tests">Run the web tests</a></h3>
+  <p>Run the test in Node.js with this command. You do not need to install Node.js, because Gradle downloads it.</p>
+  <div class="command">
+    <pre tabindex="0" role="group" aria-label="Command to run the tests in Node.js"><code data-copy="command">./gradlew jsNodeTest wasmJsNodeTest <span>--continue</span>
+</code></pre>
+    <button type="button" class="copy" aria-label="Copy command">Copy</button>
+  </div>
+  <p>Install Chrome, and run the same test in a browser.</p>
+  <div class="command">
+    <pre tabindex="0" role="group" aria-label="Command to run the tests in Chrome"><code data-copy="command">./gradlew jsBrowserTest wasmJsBrowserTest <span>--continue</span>
+</code></pre>
+    <button type="button" class="copy" aria-label="Copy command">Copy</button>
+  </div>
+  <p>The output of each command ends with <code>BUILD SUCCESSFUL</code>. Chrome runs without a window. If it is not in your Applications folder, set the environment variable <code>CHROME_BIN</code> to the full path of its program file. This path ends with <code class="path">Google Chrome.app/<wbr>Contents/<wbr>MacOS/<wbr>Google Chrome</code>.</p>
+  <p>Gradle also creates <code class="path">kotlin-js-store/<wbr>yarn.lock</code>. It records the npm packages that the Kotlin plugin uses. Commit this file with your project.</p>
+
+  <h3 id="web-linker"><a href="#web-linker">The web linker</a></h3>
+  <p>To build for the web, Blood needs a program named <code>wasm-ld</code>. You do not need to install it. Marrow selects it in this order.</p>
+  <ul class="list">
+    <li><strong>First, <code>BLOOD_WASM_LD</code>.</strong> If you set this environment variable to the full path of a <code>wasm-ld</code>, Marrow uses only that file. It does not check the version.</li>
+    <li><strong>Then your <code>PATH</code>.</strong> Marrow checks only the first executable <code>wasm-ld</code> there, and uses it if it is from LLD 23 or later. If it is older, Marrow does not look for another one on the <code>PATH</code>.</li>
+    <li><strong>Then your Gradle user home.</strong> Marrow uses its own copy of LLD 23.1.8. If the copy is not there yet, Marrow downloads it.</li>
+  </ul>
+  <p>The download is a pinned archive of the official Rust compiler, which includes LLD. Marrow checks the SHA-256 digest of the archive and unpacks only the linker files. You do not need to install or set up Rust.</p>
+  <p>An offline build stops if it needs this linker and the Gradle user home does not have it. Build for the web once online first, or use one of the other two options.</p>
+
+  <h3 id="web-differences"><a href="#web-differences">What is different on the web</a></h3>
+  <p>You call the same generated object. All <a href="#types">supported types</a> work, also <code>Long</code> and <code>ULong</code>. These points are different.</p>
+  <ul class="list">
+    <li><strong>Your app contains the Blood module.</strong> Marrow puts it into the generated Kotlin code as text, with two characters for each byte. You do not host or load a separate file for it. A call returns its result directly, without a <code>suspend</code> function or a promise. The first call also compiles the module, and its thread does nothing else until the module is ready.</li>
+    <li><strong>Each call copies its arrays.</strong> Marrow copies every array into the memory of the Blood module before the call. After the call, it copies the <code>mut</code> arrays back. With an <a href="#argument-order">offset</a>, it copies only the elements from there to the end.</li>
+    <li><strong>A trap resets the Blood package.</strong> The call throws <code>ArithmeticException</code>, and the next call works, as on the other targets. But the next call starts with new memory, so data that your Blood code kept between calls is gone. An error without a trap code, such as a stack overflow, throws <code>Error</code> and also resets the package.</li>
+    <li><strong>The bits of a <code>NaN</code> can change.</strong> The value is still <code>NaN</code>, but JavaScript can change its sign and its other bits. Check it with <code>isNaN()</code>, not with <code>toRawBits()</code>.</li>
+    <li><strong>Blood code has no access to the system.</strong> It cannot call a C library or a JavaScript function, open a file, read the clock, or get random numbers. Do this in Kotlin, and pass the values to Blood.</li>
+    <li><strong>Marrow does not support <code>wasmWasi</code>.</strong> The build stops if your module has this target.</li>
+  </ul>
+
+  <h3 id="web-browsers"><a href="#web-browsers">What a browser needs</a></h3>
+  <p>An app in a browser has these requirements.</p>
+  <ul class="list">
+    <li><strong>SIMD and bulk memory.</strong> The Blood module uses these two WebAssembly features, also in a <code>js</code> app.</li>
+    <li><strong>More features for <code>wasmJs</code>.</strong> Kotlin/Wasm also needs WebAssembly garbage collection and exception handling. The Kotlin docs list <a href="https://kotlinlang.org/docs/wasm-faq.html#which-browsers-support-kotlin-wasm">the browsers that support Kotlin/Wasm</a>.</li>
+    <li><strong>A page that allows WebAssembly.</strong> If your page has a Content Security Policy that blocks WebAssembly, add <code>'wasm-unsafe-eval'</code> to its <code>script-src</code> list. A page without such a policy needs no change.</li>
+    <li><strong>In Chrome, at most 8 MiB on the main thread.</strong> The first call compiles the Blood module. Chrome refuses to do this on the main thread of a page if the module is larger than 8 MiB.</li>
+  </ul>
+  <p>Both web targets are tested in Node.js and Chrome on every change. Marrow 0.4.0 was also tested in Firefox and in a macOS <code>WKWebView</code>, which uses WebKit, but not in Safari itself. Test your app in each browser that you support.</p>
+  <div class="aside">
+    <h4>The demos on the home page do not use Marrow</h4>
+    <p>The <a href="../index.html">home page</a> uses <a href="https://github.com/anomalyco/blood-web">blood-web</a>, a framework for web pages in Blood. Your app does not need blood-web. Marrow only connects your Blood functions to Kotlin, and you choose how to build the user interface.</p>
+  </div>
 </section>
 
 <section id="troubleshooting" aria-labelledby="troubleshooting-title">
@@ -740,6 +829,22 @@ object Marrow {
       <dd>Your package, its workspace, or the <code>BLOOD_TOOLCHAIN</code> variable asks for another Blood version. Follow the instruction in the message, or use the Marrow version for that Blood version.</dd>
     </div>
     <div>
+      <dt><code>BLOOD_WASM_LD is '…', which is not an executable file</code></dt>
+      <dd>The environment variable has a wrong path. Set it to the full path of <code>wasm-ld</code>, or unset it. <a href="#web-linker">Marrow then selects the linker</a>.</dd>
+    </div>
+    <div>
+      <dt><code>wasm-ld: error: … undefined symbol</code> or <code>unable to find library</code></dt>
+      <dd>The Blood code needs a C library or a part of the system that a web build does not have, such as files or the clock. <a href="#web-differences">Do this in Kotlin</a>, and pass the values to Blood.</dd>
+    </div>
+    <div>
+      <dt><code>No binary for ChromeHeadless browser on your platform</code></dt>
+      <dd>The browser tests need Chrome. Install it, or <a href="#web-tests">set <code>CHROME_BIN</code></a>.</dd>
+    </div>
+    <div>
+      <dt><code>WebAssembly module violates the following Content Security policy directive</code></dt>
+      <dd>The policy of your page blocks WebAssembly. <a href="#web-browsers">Add <code>'wasm-unsafe-eval'</code> to its <code>script-src</code> list</a>.</dd>
+    </div>
+    <div>
       <dt>Gradle runs out of metaspace</dt>
       <dd>Add this line to <code>gradle.properties</code>. The starter in the repository has the same line.
         <figure class="file kotlin">
@@ -760,9 +865,10 @@ object Marrow {
     <li><a href="https://github.com/static-var/Marrow/tree/main/samples/starter">Starter sample</a><p>The project from the quick start. Its settings file can also use a local build of Marrow.</p></li>
     <li><a href="https://github.com/static-var/Marrow/tree/main/samples/audio">Audio sample</a><p>Uses three Blood packages in one module to process PCM data.</p></li>
     <li><a href="https://github.com/static-var/Marrow/tree/main/samples/words">Words sample</a><p>Passes a Kotlin <code>String</code> to Blood and gets one back.</p></li>
+    <li><a href="https://github.com/static-var/Marrow/tree/main/samples/web">Web sample</a><p>Runs the words sample and the type tests of Marrow in Node.js and Chrome.</p></li>
     <li><a href="https://github.com/static-var/Marrow/tree/main/samples/workflows">Workflows sample</a><p>Processes audio, images, and video with number arrays.</p></li>
     <li><a href="https://github.com/static-var/Marrow#set-up-an-android-app">Set up an Android app</a><p>Install the NDK and select the ARM64 native code.</p></li>
-    <li><a href="https://github.com/static-var/Marrow#compatibility">Compatibility</a><p>All Kotlin targets, with the minimum system versions.</p></li>
+    <li><a href="https://github.com/static-var/Marrow#compatibility">Compatibility</a><p>All nine Kotlin targets, with the minimum versions and the tools that each one needs.</p></li>
     <li><a href="https://github.com/static-var/Marrow#change-the-generated-bindings">Change the generated bindings</a><p>Change names, pass text, or exclude exports.</p></li>
     <li><a href="https://github.com/static-var/Marrow#limits-to-plan-for">Limits</a><p>Traps, threads, text, and minimum versions for Apple apps.</p></li>
     <li><a href="https://github.com/static-var/Marrow#link-another-c-library">Link another C library</a><p>Use a library such as zlib from your Blood code.</p></li>
@@ -773,7 +879,7 @@ object Marrow {
 </div>
 
 <footer>
-  <p><a href="../index.html">Marrow</a> 0.3.0 has an <a href="https://github.com/static-var/Marrow/blob/main/LICENSE">MIT license</a>.</p>
+  <p><a href="../index.html">Marrow</a> 0.4.0 has an <a href="https://github.com/static-var/Marrow/blob/main/LICENSE">MIT license</a>.</p>
   <ul>
     <li><a href="../reference.html">Reference</a></li>
     <li><a href="https://github.com/static-var/Marrow">Marrow on GitHub</a></li>

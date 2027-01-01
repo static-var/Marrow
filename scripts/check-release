@@ -10,7 +10,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GUIDES = ("README.md", "site/index.html", "site/docs/index.html", "samples/starter/build.gradle.kts")
+REFERENCE = "site/reference.html"
+GUIDES = ("README.md", "site/index.html", "site/docs/index.html", REFERENCE, "samples/starter/build.gradle.kts")
 VERSION = r"\d+\.\d+\.\d+-\d+\.\d+\.\d+"
 
 
@@ -40,8 +41,10 @@ def main():
         errors.append(f"This commit builds version {current}, not '{expected}'")
     for path in GUIDES:
         text = visible(path)
-        if f'id("dev.staticvar.marrow") version "{current}"' not in text:
-            errors.append(f"{path} does not install {current}")
+        # The reference names the version but does not show the plugin line.
+        wanted = current if path == REFERENCE else f'id("dev.staticvar.marrow") version "{current}"'
+        if wanted not in text:
+            errors.append(f"{path} does not have {wanted}")
         stale = sorted(set(re.findall(VERSION, text)) - {current})
         if stale:
             errors.append(f"{path} still has {', '.join(stale)}")

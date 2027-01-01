@@ -112,15 +112,16 @@ jobs:
             ```
 
             - [Add Marrow to your project](https://github.com/${{ github.repository }}/blob/marrow-gradle-plugin-v${{ inputs.version }}/README.md#add-marrow-to-your-project).
+            - [Upgrade from Marrow 0.2](https://github.com/${{ github.repository }}/blob/marrow-gradle-plugin-v${{ inputs.version }}/README.md#upgrade-from-marrow-02) if your Kotlin code uses the default `Bindings` object.
             - [Upgrade from manual bindings](https://github.com/${{ github.repository }}/blob/marrow-gradle-plugin-v${{ inputs.version }}/README.md#upgrade-from-manual-bindings) if your build script still has a `BindingSpec` from Marrow 0.1.0.
             - [Try the starter](https://github.com/${{ github.repository }}/tree/marrow-gradle-plugin-v${{ inputs.version }}/samples/starter), a complete project that gets Marrow from the Gradle Plugin Portal.
 
             This release has two Gradle plugins. Use the same version for both.
 
-            - [`dev.staticvar.marrow`](https://plugins.gradle.org/plugin/dev.staticvar.marrow/${{ inputs.version }}) builds Blood packages for Kotlin Multiplatform modules and generates Kotlin bindings for them.
+            - [`dev.staticvar.marrow`](https://plugins.gradle.org/plugin/dev.staticvar.marrow/${{ inputs.version }}) builds Blood packages for Kotlin Multiplatform modules and generates Kotlin bindings for them. It supports Android, iOS, macOS, Linux, the JVM on macOS, and the web.
             - [`dev.staticvar.marrow.host-test`](https://plugins.gradle.org/plugin/dev.staticvar.marrow.host-test/${{ inputs.version }}) lets the Android host tests of a module without a Blood package call the Blood packages of the modules that it depends on.
 
-            This version always uses Blood ${{ needs.preflight.outputs.blood-version }}. To build Blood code, you need an Apple silicon Mac and an ARM64 JDK.
+            This version always uses Blood ${{ needs.preflight.outputs.blood-version }}. To build Blood code, you need an Apple silicon Mac and an ARM64 JDK. Marrow automatically downloads `wasm-ld` for `js` and `wasmJs` when needed. The [compatibility table](https://github.com/${{ github.repository }}/blob/marrow-gradle-plugin-v${{ inputs.version }}/README.md#compatibility) shows what each target needs.
         run: |
           gh release create "$TAG" \
             --target "$GITHUB_SHA" \
