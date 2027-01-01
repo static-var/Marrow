@@ -25,16 +25,18 @@ internal fun webKotlin(spec: BindingSpec, wasm: ByteArray, wasmJs: Boolean): Str
         appendLine("internal actual object ${spec.objectName} {")
         spec.functions.forEachIndexed { index, function ->
             if (index > 0) appendLine()
-            appendFunction(function, interop)
+            appendFunction(function, interop, spec.hasMemory)
         }
+        if (spec.hasMemory) appendWebMemory(spec, interop)
         appendLine("}")
         spec.functions.forEach { appendJavaScriptCall(it, interop) }
         val storages = spec.functions.flatMap { it.slices }.map { it.value.element.storage }.distinct()
-        val sources = listOf(instanceSource) + listOfNotNull(allocationSource.takeIf { storages.isNotEmpty() }) +
+        val sources = (if (spec.hasMemory) webMemorySources(spec, interop) else listOf(ownerSource)) + instanceSource +
+            listOfNotNull(allocationSource.takeIf { storages.isNotEmpty() }) +
             interop.sources(storages, spec.functions.any { it.passesLong })
         sources.forEach { append("\n${it.trimIndent()}\n") }
         appendLine()
-        appendLine("private val _module = _lazy { _compile(\"${wasm.toHexString()}\") }")
+        appendLine("private fun _compile(): _JsAny = _compile(\"${wasm.toHexString()}\")")
     }
 }
 
@@ -42,34 +44,34 @@ internal fun webKotlin(spec: BindingSpec, wasm: ByteArray, wasmJs: Boolean): Str
  * Blood does not support calls after a trap, so the next call starts a new instance. The old one takes its memory with it,
  * also the values that Blood keeps in `std.hot` for a handle.
  */
-private fun StringBuilder.appendFunction(function: BoundFunction, interop: WebInterop) {
+private fun StringBuilder.appendFunction(function: BoundFunction, interop: WebInterop, hasMemory: Boolean) {
     appendLine("    actual ${function.kotlinSignature} {")
-    for ((a, b) in function.exclusivePairs) {
-        val (first, second) = function.parameters[a].kotlinName to function.parameters[b].kotlinName
-        appendLine("        _require($first !== $second) { \"${function.aliasMessage(a, b)}\" }")
-    }
-    for (parameter in function.parameters.filter { it.hasOffset }) {
-        appendLine("        _require(${parameter.offsetName} in 0..${parameter.kotlinName}.size) { \"${parameter.offsetMessage}\" }")
-    }
+    val argumentChecks = buildString { appendArgumentChecks(function, "arrays", "        ") }
+    // `_take` also finds a trap, but an argument error must leave the instance in its owner.
+    if (hasMemory && argumentChecks.isNotEmpty()) appendLine("        _checkNotTrapped()")
+    append(argumentChecks)
     appendLine("        val _blood = _take()")
     for ((i, slice) in function.slices) {
-        appendLine("        val _arg$i = _copyIn(_blood, ${slice.kotlinName}, ${if (slice.hasOffset) slice.offsetName else "0"})")
+        appendLine("        val _arg$i = _copyIn(_blood, ${slice.escapedName}, ${if (slice.hasOffset) slice.offsetName else "0"})")
     }
-    val arguments = listOf("_blood") + function.parameters.withIndex().flatMap { (i, parameter) ->
-        when (parameter) {
-            is Value -> listOf(interop.toJavaScript(parameter.type, parameter.kotlinName))
-            is Slice -> listOf("_arg$i", parameter.length)
-        }
-    }
-    val result = if (function.returns == null) "" else "val _result = "
-    appendLine("        ${result}_call_${function.symbol}(${arguments.joinToString()})")
+    appendLine("        ${function.webCall(interop) { (i) -> "_arg$i" }}")
     // Blood may have written to an output before a trap.
-    for ((i, slice) in function.slices) if (slice is WriteSlice) appendLine("        _copyOut(_blood, _arg$i, ${slice.kotlinName})")
+    for ((i, slice) in function.slices) if (slice is WriteSlice) appendLine("        _copyOut(_blood, _arg$i, ${slice.escapedName})")
     appendLine("        _checkTrap(_blood, \"${function.symbol}\")")
     for ((i, slice) in function.slices) appendLine("        _free(_blood, _arg$i, ${slice.byteLength})")
-    appendLine("        _ready = _blood")
+    appendLine("        _give(_blood)")
     function.returns?.let { appendLine("        return ${interop.fromJavaScript(it, "_result")}") }
     appendLine("    }")
+}
+
+internal fun BoundFunction.webCall(interop: WebInterop, pointer: (IndexedValue<Slice>) -> String): String {
+    val arguments = listOf("_blood") + parameters.withIndex().flatMap { (i, parameter) ->
+        when (parameter) {
+            is Value -> listOf(interop.toJavaScript(parameter.type, parameter.escapedName))
+            is Slice -> listOf(pointer(IndexedValue(i, parameter)), parameter.length)
+        }
+    }
+    return "${if (returns == null) "" else "val _result = "}_call_$symbol(${arguments.joinToString()})"
 }
 
 /**
@@ -90,10 +92,10 @@ private fun StringBuilder.appendJavaScriptCall(function: BoundFunction, interop:
     appendLine("    _js(\"{ try { return $call } catch (error) { _blood.error = error; return false } }\")")
 }
 
-private val imports = listOf(
-    "kotlin.ArithmeticException", "kotlin.Boolean", "kotlin.Error", "kotlin.Int", "kotlin.Long", "kotlin.String", "kotlin.Unit",
-    "kotlin.collections.getOrNull", "kotlin.collections.listOf", "kotlin.js.JsAny", "kotlin.js.js", "kotlin.lazy", "kotlin.require",
-    "kotlin.toUByte", "kotlin.toUInt", "kotlin.toULong", "kotlin.toUShort",
+private val imports = memoryImports + listOf(
+    "kotlin.ArithmeticException", "kotlin.Boolean", "kotlin.Error", "kotlin.Int", "kotlin.Long", "kotlin.String",
+    "kotlin.Unit", "kotlin.check", "kotlin.collections.getOrNull", "kotlin.collections.listOf", "kotlin.js.JsAny", "kotlin.js.js",
+    "kotlin.require", "kotlin.toUByte", "kotlin.toUInt", "kotlin.toULong", "kotlin.toUShort",
 )
 
 /** The names of the trap codes from 1. On the web, Blood reports only the code. */
@@ -104,18 +106,34 @@ private val trapReasons = listOf(
     "empty_read", "use_after_free", "double_free", "change_under_view", "deadlock",
 )
 
+private const val ownerSource = """
+    private var _ready: _JsAny? = null
+
+    private fun _take(): _JsAny {
+        val _blood = _ready ?: _start()
+        _ready = null
+        return _blood
+    }
+
+    private fun _give(_blood: _JsAny) {
+        _ready = _blood
+    }
+"""
+
 /**
  * A failure without a trap code, such as a stack overflow, becomes an `Error`.
  *
  * The library is hexadecimal text. After compression it is smaller than Base64, and audio worklets have no `atob`.
+ *
+ * All properties of the file start as null. Kotlin runs an initializer only once, also if the stack was full at the first call.
  */
 private val instanceSource = """
-    private var _ready: _JsAny? = null
+    private var _module: _JsAny? = null
 
-    private fun _take(): _JsAny {
-        val _blood = _ready ?: _start(_module.value)
-        _ready = null
-        return _blood
+    private fun _start(): _JsAny {
+        val _compiled = _module ?: _compile()
+        _module = _compiled
+        return _start(_compiled)
     }
 
     private fun _compile(_hex: _String): _JsAny =
@@ -124,13 +142,11 @@ private val instanceSource = """
     private fun _start(_compiled: _JsAny): _JsAny =
         _js("{ const { exports } = new WebAssembly.Instance(_compiled); if (exports.__wasm_call_ctors) exports.__wasm_call_ctors(); return { exports, error: null } }")
 
-    private val _trapReasons = _listOf(${trapReasons.joinToString { "\"$it\"" }})
-
     private fun _checkTrap(_blood: _JsAny, _symbol: _String) {
         if (!_failed(_blood)) return
         val _code = _trapCode(_blood)
         if (_code == 0) throw _Error("Blood stopped in " + _symbol + ": " + _errorText(_blood))
-        val _reason = _trapReasons._getOrNull(_code - 1)
+        val _reason = _listOf(${trapReasons.joinToString { "\"$it\"" }})._getOrNull(_code - 1)
         throw _ArithmeticException("Blood runtime trap: code " + _code + (if (_reason == null) "" else " (" + _reason + ")") + " in " + _symbol)
     }
 
@@ -160,7 +176,7 @@ private val allocationSource = """
     }
 """
 
-private interface WebInterop {
+internal interface WebInterop {
     val optIns: List<String>
     val imports: List<String>
 
@@ -170,6 +186,8 @@ private interface WebInterop {
     fun decodeLong(value: String): String
 
     fun sources(storages: List<Scalar>, longs: Boolean): List<String>
+
+    val transferSource: String
 }
 
 /**
@@ -189,6 +207,8 @@ private object JsInterop : WebInterop {
         arraySource.takeIf { storages.isNotEmpty() },
         longArraySource.takeIf { Scalar.INT64 in storages },
     )
+
+    override val transferSource = jsTransferSource
 
     private val longSource = """
         private fun _toBigInt(_value: _Long): _JsAny = _join((_value shr 32).toInt(), _value.toInt())
@@ -259,6 +279,8 @@ private object WasmJsInterop : WebInterop {
     override fun sources(storages: List<Scalar>, longs: Boolean) =
         listOfNotNull(copySource.takeIf { storages.isNotEmpty() }) +
             storages.map { if (it == Scalar.INT8) byteArraySource else arraySource(it) }
+
+    override val transferSource = wasmJsTransferSource
 
     private val copySource = """
         private fun _memory(_blood: _JsAny): _JsAny =
@@ -345,27 +367,31 @@ private object WasmJsInterop : WebInterop {
             }
         }
 
-        private fun _copyIn(_blood: _JsAny, _array: _ByteArray, _offset: _Int): _Int {
-            val _size = _array.size - _offset
-            return _copyIn(_blood, _size) { _buffer ->
-                if (_size < $LONG_ARRAY) {
-                    for (_i in 0..<_size) (_buffer + _i).storeByte(_array[_offset + _i])
-                } else {
-                    _storeBlocks(_array, _offset, _buffer, (_size - 1) / $BLOCK)
-                    _storeBlocks(_array, _array.size - $BLOCK, _buffer + (_size - $BLOCK), 1)
-                }
+        private fun _store(_array: _ByteArray, _start: _Int, _buffer: _Pointer, _size: _Int) {
+            if (_size < $LONG_ARRAY) {
+                for (_i in 0..<_size) (_buffer + _i).storeByte(_array[_start + _i])
+            } else {
+                _storeBlocks(_array, _start, _buffer, (_size - 1) / $BLOCK)
+                _storeBlocks(_array, _start + _size - $BLOCK, _buffer + (_size - $BLOCK), 1)
             }
         }
 
-        private fun _copyOut(_blood: _JsAny, _pointer: _Int, _array: _ByteArray) =
-            _copyOut(_blood, _pointer, _array.size) { _buffer ->
-                if (_array.size < $LONG_ARRAY) {
-                    for (_i in 0..<_array.size) _array[_i] = (_buffer + _i).loadByte()
-                } else {
-                    _loadBlocks(_buffer, _array, 0, (_array.size - 1) / $BLOCK)
-                    _loadBlocks(_buffer + (_array.size - $BLOCK), _array, _array.size - $BLOCK, 1)
-                }
+        private fun _load(_buffer: _Pointer, _array: _ByteArray, _start: _Int, _size: _Int) {
+            if (_size < $LONG_ARRAY) {
+                for (_i in 0..<_size) _array[_start + _i] = (_buffer + _i).loadByte()
+            } else {
+                _loadBlocks(_buffer, _array, _start, (_size - 1) / $BLOCK)
+                _loadBlocks(_buffer + (_size - $BLOCK), _array, _start + _size - $BLOCK, 1)
             }
+        }
+
+        private fun _copyIn(_blood: _JsAny, _array: _ByteArray, _offset: _Int): _Int {
+            val _size = _array.size - _offset
+            return _copyIn(_blood, _size) { _buffer -> _store(_array, _offset, _buffer, _size) }
+        }
+
+        private fun _copyOut(_blood: _JsAny, _pointer: _Int, _array: _ByteArray) =
+            _copyOut(_blood, _pointer, _array.size) { _buffer -> _load(_buffer, _array, 0, _array.size) }
     """
 
     private fun arraySource(storage: Scalar): String {
@@ -410,7 +436,7 @@ private fun WebInterop.toJavaScript(type: Scalar, value: String) = when (type) {
     else -> "$value.toInt()"
 }
 
-private fun WebInterop.fromJavaScript(type: Scalar, value: String) = when (type) {
+internal fun WebInterop.fromJavaScript(type: Scalar, value: String) = when (type) {
     Scalar.INT32, Scalar.FLOAT, Scalar.DOUBLE -> value
     Scalar.INT64 -> decodeLong(value)
     Scalar.UINT64 -> "${decodeLong(value)}._toULong()"
@@ -430,7 +456,7 @@ private val Scalar.bytes
         Scalar.INT64, Scalar.UINT64, Scalar.DOUBLE -> 8
     }
 
-private val Slice.length get() = if (hasOffset) "$kotlinName.size - $offsetName" else "$kotlinName.size"
+private val Slice.length get() = if (hasOffset) "$escapedName.size - $offsetName" else "$escapedName.size"
 
 private val Slice.byteLength
     get() = when {
@@ -450,11 +476,9 @@ private val BoundFunction.kotlinSignature
 
 private val Parameter.kotlinArguments
     get() = when (this) {
-        is Value -> listOf(kotlinName to type.kotlin)
-        is Slice -> listOfNotNull(kotlinName to "${element.storage.kotlin}Array", (offsetName to "Int").takeIf { hasOffset })
+        is Value -> listOf(escapedName to type.kotlin)
+        is Slice -> listOfNotNull(escapedName to "${element.storage.kotlin}Array", (offsetName to "Int").takeIf { hasOffset })
     }
-
-private val Parameter.kotlinName get() = if (name in kotlinKeywords) "`$name`" else name
 
 /** Finds the import section, which has the number 2. Each section has a number, a length in LEB128 and that many bytes. */
 private fun ByteArray.hasImports(): Boolean {

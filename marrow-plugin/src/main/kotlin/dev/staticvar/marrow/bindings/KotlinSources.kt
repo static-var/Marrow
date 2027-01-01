@@ -8,12 +8,16 @@ internal fun commonKotlin(spec: BindingSpec) = buildString {
     appendLine("@file:kotlin.jvm.JvmName(\"_${spec.objectName}\")")
     appendFileHeader(spec)
     appendImports(
-        spec.signatureTypes + listOf(
+        spec.signatureTypes + memoryImports + listOf(
             "kotlin.String", "kotlin.check", "kotlin.text.decodeToString", "kotlin.text.encodeToByteArray", "kotlin.toULong",
         ),
     )
     appendLine("internal expect object ${spec.objectName} {")
     spec.functions.forEach { appendLine("    ${it.kotlinSignature}") }
+    if (spec.hasMemory) {
+        appendLine("    fun <R> withMemory(block: Memory.() -> R): R")
+        appendMemoryTypes(spec)
+    }
     appendLine("}")
     for (function in spec.functions) {
         when (function.text) {
@@ -36,8 +40,8 @@ private fun StringBuilder.appendImports(names: List<String>) {
 
 /** An expect object cannot contain code, so the overloads are extensions. */
 private fun StringBuilder.appendTextInput(spec: BindingSpec, function: BoundFunction) {
-    val parameters = function.parameters.joinToString { "${it.kotlinName}: ${if (it is Value) it.type.alias else "_String"}" }
-    val arguments = function.parameters.joinToString { if (it is Value) it.kotlinName else it.encoded }
+    val parameters = function.parameters.joinToString { "${it.escapedName}: ${if (it is Value) it.type.alias else "_String"}" }
+    val arguments = function.parameters.joinToString { if (it is Value) it.escapedName else it.encoded }
     appendLine()
     appendLine("internal fun ${spec.objectName}.${function.kotlinName}($parameters)${function.kotlinResult} =")
     appendLine("    this.${function.kotlinName}($arguments)")
@@ -47,7 +51,7 @@ private fun StringBuilder.appendTextInput(spec: BindingSpec, function: BoundFunc
 private fun StringBuilder.appendTextTransform(spec: BindingSpec, function: BoundFunction) {
     val text = function.parameters.first()
     appendLine()
-    appendLine("internal fun ${spec.objectName}.${function.kotlinName}(${text.kotlinName}: _String): _String {")
+    appendLine("internal fun ${spec.objectName}.${function.kotlinName}(${text.escapedName}: _String): _String {")
     appendLine("    val _input = ${text.encoded}")
     appendLine("    val _output = _ByteArray(_input.size)")
     appendLine("    val _length = this.${function.kotlinName}(_input, _output)")
@@ -55,6 +59,68 @@ private fun StringBuilder.appendTextTransform(spec: BindingSpec, function: Bound
     appendLine("    return _output._decodeToString(endIndex = _length.toInt(), throwOnInvalidSequence = true)")
     appendLine("}")
 }
+
+internal val memoryImports = listOf("kotlin.Byte", "kotlin.ByteArray", "kotlin.IndexOutOfBoundsException", "kotlin.Int", "kotlin.require")
+
+internal const val MEMORY_LIMIT_MIB = 96
+internal const val BUFFER_COST_BYTES = 64
+
+internal val BindingSpec.trappedMessage get() = "$objectName is closed after a trap. Leave the outermost withMemory block on this thread first"
+
+/**
+ * A new buffer has only zeros. A copy takes the whole source and writes it to the start of the target, which can be longer.
+ *
+ * Every member except `size` throws `IllegalStateException` after the block and on another thread. A trap closes all open blocks
+ * of the package on its thread. Until the outermost one ends, the functions of the object throw this exception too.
+ */
+internal fun StringBuilder.appendMemoryTypes(spec: BindingSpec, modifier: String = "") {
+    fun appendType(name: String, members: List<String>) {
+        appendLine()
+        appendLine("    ${modifier}sealed interface $name {")
+        members.forEach { appendLine("        $modifier$it") }
+        appendLine("    }")
+    }
+    appendType("Memory", listOf("fun bytes(size: _Int): Bytes") + spec.memoryFunctions.map { it.memorySignature })
+    appendType(
+        "Bytes",
+        listOf(
+            "val size: _Int",
+            "operator fun get(index: _Int): _Byte",
+            "operator fun set(index: _Int, value: _Byte)",
+            "fun copyFrom(source: _ByteArray)",
+            "fun copyInto(destination: _ByteArray)",
+        ),
+    )
+}
+
+internal fun StringBuilder.appendMemoryCall(function: BoundFunction, appendCall: () -> Unit) {
+    appendLine("        override ${function.memorySignature} {")
+    appendLine("            _checkOpen()")
+    for ((i, slice) in function.slices) appendLine("            val _arg$i = _storage(${slice.escapedName})")
+    appendArgumentChecks(function, "buffers", "            ")
+    appendCall()
+    appendLine("        }")
+}
+
+internal fun StringBuilder.appendArgumentChecks(function: BoundFunction, kind: String, indent: String) {
+    for ((a, b) in function.exclusivePairs) {
+        val (first, second) = function.parameters[a].escapedName to function.parameters[b].escapedName
+        appendLine("${indent}_require($first !== $second) { \"${function.aliasMessage(a, b, kind)}\" }")
+    }
+    for (parameter in function.parameters.filter { it.hasOffset }) {
+        appendLine("${indent}_require(${parameter.offsetName} in 0..${parameter.escapedName}.size) { \"${parameter.offsetMessage}\" }")
+    }
+}
+
+internal val memoryChecks = """
+    private fun _checkIndex(_index: _Int, _size: _Int) {
+        if (_index !in 0..<_size) throw _IndexOutOfBoundsException("Index " + _index + " is outside a buffer of " + _size + " bytes")
+    }
+
+    private fun _checkCopy(_length: _Int, _space: _Int) {
+        if (_length > _space) throw _IndexOutOfBoundsException("Cannot copy " + _length + " bytes to " + _space + " bytes")
+    }
+"""
 
 internal fun jniKotlin(spec: BindingSpec) = externalKotlin(
     spec,
@@ -92,7 +158,7 @@ internal fun jvmKotlin(spec: BindingSpec) = externalKotlin(
 
 private fun externalKotlin(spec: BindingSpec, loadImports: List<String>, load: String) = buildString {
     appendFileHeader(spec)
-    appendImports(spec.signatureTypes + loadImports + "kotlin.jvm.JvmName")
+    appendImports(spec.signatureTypes + loadImports + memoryImports + jvmMemoryImports + "kotlin.jvm.JvmName")
     appendLine("internal actual object ${spec.objectName} {")
     appendLine("    init {")
     appendLine(load.trimIndent().prependIndent("        "))
@@ -103,6 +169,7 @@ private fun externalKotlin(spec: BindingSpec, loadImports: List<String>, load: S
         appendLine("    @_JvmName(\"${function.kotlinName}\")")
         appendLine("    actual external ${function.kotlinSignature}")
     }
+    if (spec.hasMemory) appendJvmMemory(spec)
     appendLine("}")
 }
 
@@ -113,24 +180,29 @@ internal fun nativeKotlin(spec: BindingSpec, names: BridgeNames) = buildString {
     appendLine("@file:kotlin.OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)")
     appendFileHeader(spec)
     (spec.functions.map(::bridge) + names.trapMessage).forEach { appendLine("import ${spec.cinteropPackage}.$it as _$it") }
+    if (spec.hasMemory) appendLine("import ${spec.kotlinPackage}.${spec.objectName} as _Bindings")
     appendImports(
         spec.signatureTypes + spec.functions.mapNotNull { it.resultInMemory }.map { "kotlinx.cinterop.${it.kotlin}Var" } +
             listOf("kotlin.ArithmeticException", "kotlin.Int", "kotlin.String", "kotlin.fromBits", "kotlin.require") +
             listOf("ByteVar", "addressOf", "alloc", "allocArray", "convert", "memScoped", "ptr", "toKString", "usePinned", "value")
-                .map { "kotlinx.cinterop.$it" },
+                .map { "kotlinx.cinterop.$it" } +
+            if (spec.hasMemory) nativeMemoryImports else emptyList(),
     )
     appendLine("internal actual object ${spec.objectName} {")
     spec.functions.forEachIndexed { index, function ->
         if (index > 0) appendLine()
-        appendNativeFunction(function, "_${bridge(function)}")
+        appendNativeFunction(function, "_${bridge(function)}", spec.hasMemory)
     }
     appendLine()
     appendLine("    private fun _trapError(_symbol: _String, _code: _Int): _ArithmeticException = _memScoped {")
+    if (spec.hasMemory) appendLine("        $NATIVE_MARK_TRAPPED")
     appendLine("        val _message = _allocArray<_ByteVar>($TRAP_MESSAGE_BYTES)")
     appendLine("        _${names.trapMessage}(_message, _symbol, _code)")
     appendLine("        _ArithmeticException(_message._toKString())")
     appendLine("    }")
+    if (spec.hasMemory) appendNativeMemory(spec)
     appendLine("}")
+    if (spec.hasMemory) appendNativeMemoryState()
 }
 
 private fun StringBuilder.appendFileHeader(spec: BindingSpec) {
@@ -141,20 +213,15 @@ private fun StringBuilder.appendFileHeader(spec: BindingSpec) {
 }
 
 /** Local names start with an underscore, which a parameter name in a spec cannot. */
-private fun StringBuilder.appendNativeFunction(function: BoundFunction, bridge: String) {
+private fun StringBuilder.appendNativeFunction(function: BoundFunction, bridge: String, hasMemory: Boolean) {
     appendLine("    actual ${function.kotlinSignature} {")
-    for ((a, b) in function.exclusivePairs) {
-        val (first, second) = function.parameters[a].kotlinName to function.parameters[b].kotlinName
-        appendLine("        _require($first !== $second) { \"${function.aliasMessage(a, b)}\" }")
-    }
-    for (parameter in function.parameters.filter { it.hasOffset }) {
-        appendLine("        _require(${parameter.offsetName} in 0..${parameter.kotlinName}.size) { \"${parameter.offsetMessage}\" }")
-    }
+    if (hasMemory) appendLine("        $NATIVE_CHECK_NOT_TRAPPED")
+    appendArgumentChecks(function, "arrays", "        ")
     val inMemory = function.resultInMemory
     val scopes = listOfNotNull("_memScoped {".takeIf { inMemory != null }) +
-        function.slices.map { (i, slice) -> "${slice.kotlinName}._usePinned { _arg$i ->" }
+        function.slices.map { (i, slice) -> "${slice.escapedName}._usePinned { _arg$i ->" }
     val arguments = function.parameters.withIndex().flatMap { (i, parameter) ->
-        val name = parameter.kotlinName
+        val name = parameter.escapedName
         val offset = parameter.offsetName
         when {
             parameter is Value -> listOf(name)
@@ -193,20 +260,24 @@ private val BindingSpec.signatureTypes
         function.parameters.flatMap { it.kotlinArguments }.map { (_, type) -> type } + listOfNotNull(function.returns?.kotlin)
     }.map { "kotlin.$it" }
 
-private val BoundFunction.kotlinSignature
-    get() = "fun $kotlinName(${parameters.flatMap { it.kotlinArguments }.joinToString { (name, type) -> "$name: _$type" }})$kotlinResult"
+private val BoundFunction.kotlinSignature get() = signature { "_$it" }
+
+internal val BoundFunction.memorySignature get() = signature { if (it == "ByteArray") "Bytes" else "_$it" }
+
+private fun BoundFunction.signature(alias: (String) -> String) =
+    "fun $kotlinName(${parameters.flatMap { it.kotlinArguments }.joinToString { (name, type) -> "$name: ${alias(type)}" }})$kotlinResult"
 
 /** The name and the type of each Kotlin argument. */
 private val Parameter.kotlinArguments
     get() = when (this) {
-        is Value -> listOf(kotlinName to type.kotlin)
-        is Slice -> listOfNotNull(kotlinName to "${element.storage.kotlin}Array", (offsetName to "Int").takeIf { hasOffset })
+        is Value -> listOf(escapedName to type.kotlin)
+        is Slice -> listOfNotNull(escapedName to "${element.storage.kotlin}Array", (offsetName to "Int").takeIf { hasOffset })
     }
 
-private val BoundFunction.kotlinResult get() = returns?.let { ": ${it.alias}" }.orEmpty()
+internal val BoundFunction.kotlinResult get() = returns?.let { ": ${it.alias}" }.orEmpty()
 
 private val Scalar.alias get() = "_$kotlin"
 
-private val Parameter.encoded get() = "$kotlinName._encodeToByteArray(throwOnInvalidSequence = true)"
+private val Parameter.encoded get() = "$escapedName._encodeToByteArray(throwOnInvalidSequence = true)"
 
-private val Parameter.kotlinName get() = if (name in kotlinKeywords) "`$name`" else name
+internal val Parameter.escapedName get() = if (name in kotlinKeywords) "`$name`" else name

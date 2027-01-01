@@ -64,6 +64,11 @@ internal data class BindingSpec(
      */
     val cinteropPackage get() = "$kotlinPackage.c.p${library.length}_$library"
 
+    val memoryFunctions = functions.filter { function ->
+        function.slices.isNotEmpty() && function.slices.all { (_, slice) -> slice.element.storage == Scalar.INT8 }
+    }
+    val hasMemory get() = memoryFunctions.isNotEmpty()
+
     init {
         requireValidNames()
         require(functions.isNotEmpty()) { "There is no function to bind in '$library'" }
@@ -228,8 +233,8 @@ internal val BoundFunction.exclusivePairs: List<Pair<Int, Int>>
         .filter { (a, b) -> a.value.element.storage == b.value.element.storage }
         .map { (a, b) -> a.index to b.index }
 
-internal fun BoundFunction.aliasMessage(a: Int, b: Int) =
-    "${parameters[a].name} and ${parameters[b].name} must be different arrays"
+internal fun BoundFunction.aliasMessage(a: Int, b: Int, kind: String = "arrays") =
+    "${parameters[a].name} and ${parameters[b].name} must be different $kind"
 
 /** The size of the C buffer for the description of a trap. A longer description loses its end. */
 internal const val TRAP_MESSAGE_BYTES = 256
