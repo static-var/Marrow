@@ -15,8 +15,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  preflight:
+    name: Look for the plugin release
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      released: ${{ steps.tag.outputs.released }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: samples/starter
+
+      # publish-gradle-plugin.yml creates this tag only after it publishes the plugin.
+      - name: Look for the release tag of the version in the starter
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^ *id\("dev\.staticvar\.marrow"\) version "([0-9.]+-[0-9.]+)".*/\1/p' samples/starter/build.gradle.kts)
+          if [[ -z $version ]]; then
+            echo "samples/starter/build.gradle.kts has no exact version of dev.staticvar.marrow." >&2
+            exit 1
+          fi
+          tag=marrow-gradle-plugin-v$version
+          released=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq "any(.[]; .ref == \"refs/tags/$tag\")")
+          echo "released=$released" >> "$GITHUB_OUTPUT"
+          if [[ $released == false ]]; then
+            echo "::notice title=Website not deployed::The tag $tag does not exist yet. Run this workflow on main after the release."
+          fi
+
+  deploy:
+    needs: preflight
+    if: needs.preflight.outputs.released == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
