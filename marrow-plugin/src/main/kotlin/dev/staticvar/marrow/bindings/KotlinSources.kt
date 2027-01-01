@@ -65,7 +65,7 @@ internal val memoryImports = listOf("kotlin.Byte", "kotlin.ByteArray", "kotlin.I
 internal const val MEMORY_LIMIT_MIB = 96
 internal const val BUFFER_COST_BYTES = 64
 
-internal val BindingSpec.trappedMessage get() = "$objectName is closed after a trap. Leave the outermost withMemory block on this thread first"
+internal val BindingSpec.trappedMessage get() = "$objectName is closed after a failed call. Leave the outermost withMemory block on this thread first"
 
 /**
  * A new buffer has only zeros. A copy takes the whole source and writes it to the start of the target, which can be longer.
