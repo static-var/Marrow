@@ -51,7 +51,22 @@ jobs:
             --tests '*.BloodInstallerTest' \
             --tests '*.bindings.*'
 
-      # These tests need the Kotlin/Native that the previous step installs. Some other tests in their class need an NDK that the runner does not have.
+      - name: Test the web targets of the published plugin
+        run: |
+          ./gradlew -p marrow-plugin test \
+            --tests '*.MarrowPluginTest.testsOnTheWebAndThenHasNothingToDo' \
+            --tests '*.MarrowPluginTest.bindsEveryPackageForWebTargetsWithOtherNames' \
+            --tests '*.MarrowPluginTest.stopsBeforeAWebTargetWithOtherExports' \
+            --tests '*.MarrowPluginTest.needsTheWasmLinkerOnlyForWebTargets' \
+            --tests '*.MarrowPluginTest.selectsAWasmLinkerThatIsNewEnough' \
+            --tests '*.MarrowPluginTest.rejectsAnUnsupportedTarget' || {
+            # Gradle shows only the type and the line of a failure. The results also have the output of the build that failed.
+            xmllint --xpath '//failure/text()' marrow-plugin/build/test-results/test/TEST-dev.staticvar.marrow.MarrowPluginTest.xml |
+              sed -E '/^[[:space:]]+(at |\.\.\. )/d; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'
+            exit 1
+          }
+
+      # These tests need the Kotlin/Native that the tests of the local publication install. Some other tests in their class need an NDK that the runner does not have.
       - name: Test the published plugin in another project
         run: |
           ./gradlew -p marrow-plugin test \
@@ -77,16 +92,6 @@ jobs:
       - name: Test the sample with several Blood packages
         run: |
           ./gradlew -p samples/audio jvmTest macosArm64Test --continue
-
-      - name: Test the web targets of the published plugin
-        run: |
-          ./gradlew -p marrow-plugin test \
-            --tests '*.MarrowPluginTest.testsOnTheWebAndThenHasNothingToDo' \
-            --tests '*.MarrowPluginTest.bindsEveryPackageForWebTargetsWithOtherNames' \
-            --tests '*.MarrowPluginTest.stopsBeforeAWebTargetWithOtherExports' \
-            --tests '*.MarrowPluginTest.needsTheWasmLinkerOnlyForWebTargets' \
-            --tests '*.MarrowPluginTest.selectsAWasmLinkerThatIsNewEnough' \
-            --tests '*.MarrowPluginTest.rejectsAnUnsupportedTarget'
 
       - name: Test the web sample in Node.js and Chrome
         run: |
