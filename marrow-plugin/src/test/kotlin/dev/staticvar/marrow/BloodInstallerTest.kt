@@ -47,7 +47,7 @@ class BloodInstallerTest {
     }
     private val cache get() = temporary.resolve("home/cache")
     private lateinit var archive: Path
-    private lateinit var distribution: BloodDistribution
+    private lateinit var distribution: Distribution
 
     /** The bytes that the server sends. */
     private lateinit var response: ByteArray
@@ -61,13 +61,7 @@ class BloodInstallerTest {
             exchange.responseBody.use { it.write(response) }
         }
         server.start()
-        distribution = BloodDistribution(
-            version = "1.2.3",
-            host = "test-host",
-            url = "http://${server.address.hostString}:${server.address.port}/blood.tar.gz",
-            archiveSha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(response)),
-            contentSha256 = contentDigest(temporary.resolve("release")),
-        )
+        distribution = distribution(contentDigest(temporary.resolve("release")))
     }
 
     @AfterTest fun stop() = server.stop(0)
@@ -81,7 +75,9 @@ class BloodInstallerTest {
     }
 
     @Test fun reportsAMissingInstallationOffline() {
-        assertContains(assertFailsWith<GradleException> { install(offline = true) }.message!!, "the build is offline")
+        val message = assertFailsWith<GradleException> { install(offline = true) }.message!!
+        assertContains(message, "Marrow needs Blood 1.2.3 for test-host")
+        assertContains(message, "the build is offline. Build once without --offline and BLOOD_OFFLINE, or use the alternative.")
         assertNothingInstalled()
         assertEquals(0, downloads.get())
     }
@@ -155,6 +151,19 @@ class BloodInstallerTest {
         assertEquals(1, downloads.get())
     }
 
+    @Test fun unpacksOnlyTheFilesThatTheToolNeeds() {
+        val needed = temporary.resolve("needed")
+        needed.resolve("std-store").createDirectories().resolve("std").writeText("library")
+        archive = pack("release", "#!/bin/sh\necho release\n", compression = "--xz")
+        response = archive.readBytes()
+        distribution = distribution(contentDigest(needed), files = listOf("./std-store/std"))
+
+        val installed = install()
+        assertEquals(listOf("std-store"), installed.listDirectoryEntries().map { it.name })
+        assertEquals("library", installed.resolve("std-store/std").readText())
+        assertEquals(installed, install(offline = true))
+    }
+
     @Test fun supportsOnlyMacosArm64() {
         assertEquals("macos-arm64", Release.distributionFor("Mac OS X", "aarch64").host)
         for ((os, architecture) in listOf("Mac OS X" to "x86_64", "Linux" to "aarch64", "Windows 11" to "amd64")) {
@@ -162,6 +171,17 @@ class BloodInstallerTest {
             assertContains(error.message!!, "$os $architecture")
         }
     }
+
+    private fun distribution(contentSha256: String, files: List<String> = emptyList()) = Distribution(
+        tool = "Blood",
+        version = "1.2.3",
+        host = "test-host",
+        url = "http://${server.address.hostString}:${server.address.port}/archive",
+        archiveSha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(response)),
+        files = files,
+        contentSha256 = contentSha256,
+        alternative = "use the alternative",
+    )
 
     private fun install(archive: File? = null, offline: Boolean = false) =
         BloodInstaller(processes, distribution, cache, archive, offline).install().toPath()
@@ -177,12 +197,12 @@ class BloodInstallerTest {
 
     private fun installations() = Files.list(cache).use { paths -> paths.filter { it.isDirectory() }.toList() }
 
-    private fun pack(name: String, blood: String): Path {
+    private fun pack(name: String, blood: String, compression: String = "--gzip"): Path {
         val content = temporary.resolve(name)
         content.resolve("std-store").createDirectories().resolve("std").writeText("library")
         content.resolve("blood").apply { writeText(blood) }.toFile().setExecutable(true)
-        val archive = temporary.resolve("$name.tar.gz")
-        assertEquals(0, ProcessBuilder("tar", "-czf", "$archive", "-C", "$content", ".").inheritIO().start().waitFor())
+        val archive = temporary.resolve("$name.tar")
+        assertEquals(0, ProcessBuilder("/usr/bin/tar", "-c", compression, "-f", "$archive", "-C", "$content", ".").inheritIO().start().waitFor())
         return archive
     }
 }

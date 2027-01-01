@@ -11,8 +11,10 @@
 
 Every selected stage runs for both releases, even after a failure. The exit code is 1 if a stage failed.
 Needs an Apple silicon Mac with a booted iPhone simulator, the Android SDK, and Docker with x86-64 emulation.
-The stages plugin and web also need wasm-ld from LLD, on the PATH or at the full path in BLOOD_WASM_LD.
-This wasm-ld must be compatible with the Clang that Blood uses. LLD 23.1.8 was tested, but it is not a minimum.
+The js and wasmJs targets need the linker wasm-ld, but you do not need to install it.
+In the stage web, Marrow uses the wasm-ld at the full path in BLOOD_WASM_LD. Without that variable, it uses the first
+wasm-ld on the PATH if that is from LLD 23 or later, and otherwise downloads LLD 23.1.8.
+The stage plugin ignores your linkers and downloads LLD 23.1.8 in every run.
 """
 import argparse
 import os

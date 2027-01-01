@@ -73,13 +73,14 @@ abstract class BuildBlood : MarrowTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val source: DirectoryProperty
 
-    /** Identifies the compiler and its standard library. The installation is not an input, because Marrow verifies it before use. */
+    /** Identifies the tools that Marrow installs. The installations are not inputs, because Marrow verifies them before use. */
     @get:Input
-    val toolchainDigest: String get() = Release.macosArm64.archiveSha256
+    val toolDigests: List<String>
+        get() = listOfNotNull(Release.macosArm64, WasmLinker.distribution.takeIf { target.get().isWeb }).map { it.archiveSha256 }
 
-    /** Where Marrow installs the compiler when this task runs. */
+    /** Where Marrow installs the tools when this task runs. */
     @get:Internal
-    abstract val toolchainCache: DirectoryProperty
+    abstract val toolCache: DirectoryProperty
 
     /** An archive of the locked Blood release to install instead of a download. */
     @get:Internal
@@ -137,16 +138,22 @@ abstract class BuildBlood : MarrowTask() {
     @get:Optional
     abstract val konanHome: Property<String>
 
-    /** The path of `wasm-ld`. Only the web target uses it. */
+    /** The `BLOOD_WASM_LD` environment variable. Only the web target uses it. */
     @get:Input
     @get:Optional
-    abstract val wasmLinker: Property<String>
+    abstract val requestedWasmLinker: Property<String>
 
-    /** The file at [wasmLinker], if there is one. An update of LLVM changes the file and not its path. */
+    /** The first `wasm-ld` on the PATH. Only the web target uses it. */
+    @get:Input
+    @get:Optional
+    abstract val wasmLinkerOnPath: Property<String>
+
+    /** The file at [requestedWasmLinker] or [wasmLinkerOnPath], if there is one. An update of LLVM changes the file and not its path. */
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     @get:Optional
-    val wasmLinkerFile: Provider<File> get() = wasmLinker.map { File(it).takeIf(File::isFile) }
+    val wasmLinkerFile: Provider<File>
+        get() = requestedWasmLinker.orElse(wasmLinkerOnPath).map { File(it).takeIf(File::isFile) }
 
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
@@ -177,16 +184,10 @@ abstract class BuildBlood : MarrowTask() {
     @TaskAction
     fun build() {
         val distribution = Release.distributionFor(System.getProperty("os.name"), System.getProperty("os.arch"))
-        // Fails before a download if the NDK or the linker for the web is missing.
+        // Fails before a download if the NDK is missing or the linker in BLOOD_WASM_LD is not valid.
         ndk.orNull?.let(::androidCompiler)
         val web = if (target.get().isWeb) webEnvironment() else emptyMap()
-        val toolchain = BloodInstaller(
-            processes,
-            distribution,
-            toolchainCache.get().asFile.toPath(),
-            toolchainArchive.orNull?.asFile,
-            offline.get(),
-        ).install()
+        val toolchain = install(distribution, toolchainArchive.orNull?.asFile)
         val compiler = BloodCompiler(processes, toolchain, source.get().asFile.canonicalFile, bloodSettings.get(), offline.get())
         compiler.checkLock(requestedToolchain.orNull, manifests, localLibraries)
 
@@ -212,6 +213,11 @@ abstract class BuildBlood : MarrowTask() {
         }
     }
 
+    private fun install(distribution: Distribution, archive: File? = null): File {
+        val cache = toolCache.get().asFile.resolve(distribution.tool.lowercase())
+        return BloodInstaller(processes, distribution, cache.toPath(), archive, offline.get()).install()
+    }
+
     /** [source] and its parents, nearest first. */
     private fun directories() = generateSequence(source.get().asFile.canonicalFile) { it.parentFile }.toList()
 
@@ -227,11 +233,14 @@ abstract class BuildBlood : MarrowTask() {
     }
 
     private fun webEnvironment(): Map<String, File> {
-        val linker = wasmLinkerFile.orNull?.takeIf(File::canExecute) ?: throw GradleException(
-            "Marrow needs wasm-ld for the js and wasmJs targets, but " +
-                (wasmLinker.orNull?.let { "BLOOD_WASM_LD is '$it', which is not an executable file. " } ?: "it is not on the PATH. ") +
-                "Install it with: brew install lld. Or set the environment variable BLOOD_WASM_LD to the full path of a wasm-ld.",
+        val requested = requestedWasmLinker.orNull
+        val existing = wasmLinkerFile.orNull?.takeIf(File::canExecute)
+        if (requested != null && existing == null) throw GradleException(
+            "BLOOD_WASM_LD is '$requested', which is not an executable file. " +
+                "Set it to the full path of a wasm-ld, or unset it to let Marrow select the linker for the js and wasmJs targets.",
         )
+        val linker = existing?.takeIf { requested != null || WasmLinker.isReplaceableBy(it, processes) }
+            ?: install(WasmLinker.distribution).resolve(WasmLinker.EXECUTABLE)
         return mapOf("BLOOD_WASM_LD" to linker)
     }
 

@@ -78,13 +78,6 @@ jobs:
         run: |
           ./gradlew -p samples/audio jvmTest macosArm64Test --continue
 
-      - name: Install the linker for the web targets
-        run: |
-          brew install lld
-          linker=$(brew --prefix lld)/bin/wasm-ld
-          "$linker" --version
-          echo "BLOOD_WASM_LD=$linker" >> "$GITHUB_ENV"
-
       - name: Test the web targets of the published plugin
         run: |
           ./gradlew -p marrow-plugin test \
@@ -92,6 +85,7 @@ jobs:
             --tests '*.MarrowPluginTest.bindsEveryPackageForWebTargetsWithOtherNames' \
             --tests '*.MarrowPluginTest.stopsBeforeAWebTargetWithOtherExports' \
             --tests '*.MarrowPluginTest.needsTheWasmLinkerOnlyForWebTargets' \
+            --tests '*.MarrowPluginTest.selectsAWasmLinkerThatIsNewEnough' \
             --tests '*.MarrowPluginTest.rejectsAnUnsupportedTarget'
 
       - name: Test the web sample in Node.js and Chrome

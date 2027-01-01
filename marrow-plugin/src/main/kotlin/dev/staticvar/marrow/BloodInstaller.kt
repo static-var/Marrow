@@ -37,14 +37,19 @@ import org.gradle.process.ExecOperations
 private const val CONNECT_TIMEOUT_MILLIS = 30_000
 private const val READ_TIMEOUT_MILLIS = 60_000
 
-/** The official archive of one Blood release for one build host. */
-internal class BloodDistribution(
+/** The official archive of one release of a tool for one build host. */
+internal class Distribution(
+    val tool: String,
     val version: String,
     val host: String,
     val url: String,
     val archiveSha256: String,
-    /** The [contentDigest] of the unpacked archive. */
+    /** The files in the archive that the tool needs. Empty for all of them. */
+    val files: List<String> = emptyList(),
+    /** The [contentDigest] of the unpacked files. */
     val contentSha256: String,
+    /** What an offline build can do instead of a download. */
+    val alternative: String,
 )
 
 /**
@@ -53,7 +58,7 @@ internal class BloodDistribution(
  */
 internal class BloodInstaller(
     private val processes: ExecOperations,
-    private val distribution: BloodDistribution,
+    private val distribution: Distribution,
     private val cache: Path,
     private val archive: File?,
     private val offline: Boolean,
@@ -84,10 +89,11 @@ internal class BloodInstaller(
         staging.deleteRecursively()
         staging.createDirectory()
         try {
-            val verified = staging.resolve("blood.tar.gz")
+            val verified = staging.resolve("archive")
             fetch(verified)
             val content = staging.resolve("content").createDirectory()
-            processes.exec { commandLine("tar", "-xzf", verified, "-C", content) }
+            // The tar of macOS can read xz without another program.
+            processes.exec { commandLine(listOf("/usr/bin/tar", "-xf", verified, "-C", content) + distribution.files) }
             val digest = contentDigest(content)
             if (digest != distribution.contentSha256) {
                 throw GradleException("The unpacked files of $title have the digest $digest instead of ${distribution.contentSha256}.")
@@ -121,17 +127,17 @@ internal class BloodInstaller(
         if (offline) {
             throw GradleException(
                 "Marrow needs $title, but $installation is missing or modified and the build is offline. " +
-                    "Build once without --offline and BLOOD_OFFLINE, or download ${distribution.url} and set -P$ARCHIVE_PROPERTY to its path.",
+                    "Build once without --offline and BLOOD_OFFLINE, or ${distribution.alternative}.",
             )
         }
-        Logging.getLogger(BloodInstaller::class.java).lifecycle("Downloading ${distribution.url}")
+        Logging.getLogger(BloodInstaller::class.java).lifecycle("Downloading $title from ${distribution.url}")
         val connection = URI(distribution.url).toURL().openConnection()
         connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
         connection.readTimeout = READ_TIMEOUT_MILLIS
         return connection.getInputStream()
     }
 
-    private val title get() = "Blood ${distribution.version} for ${distribution.host}"
+    private val title get() = "${distribution.tool} ${distribution.version} for ${distribution.host}"
 
     companion object {
         const val ARCHIVE_PROPERTY = "marrow.toolchainArchive"

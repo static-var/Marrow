@@ -20,17 +20,21 @@ internal object Release {
     val bloodVersion: String = properties.getProperty("bloodVersion")
     val pluginVersion = "$bloodVersion-${properties.getProperty("marrowVersion")}"
 
+    private val macosArm64Url = "https://github.com/anomalyco/blood/releases/download/v$bloodVersion/blood-$bloodVersion-macos-arm64.tar.gz"
+
     /** The only supported build host. */
-    val macosArm64 = BloodDistribution(
+    val macosArm64 = Distribution(
+        tool = "Blood",
         version = bloodVersion,
         host = "macos-arm64",
-        url = "https://github.com/anomalyco/blood/releases/download/v$bloodVersion/blood-$bloodVersion-macos-arm64.tar.gz",
+        url = macosArm64Url,
         archiveSha256 = properties.getProperty("macosArm64Sha256"),
         contentSha256 = properties.getProperty("macosArm64ContentSha256"),
+        alternative = "download $macosArm64Url and set -P${BloodInstaller.ARCHIVE_PROPERTY} to its path",
     )
 
     /** The compiler for a host with the given values of the `os.name` and `os.arch` system properties. */
-    fun distributionFor(os: String, architecture: String): BloodDistribution {
+    fun distributionFor(os: String, architecture: String): Distribution {
         if (os == "Mac OS X" && architecture == "aarch64") return macosArm64
         throw GradleException(
             "Marrow $pluginVersion can build Blood packages only on macOS ARM64 with an ARM64 JDK. This JDK reports $os $architecture.",

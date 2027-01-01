@@ -225,6 +225,10 @@ private fun requireDistinct(kotlinNames: Map<String, String>, remedy: String) {
  *
  * The first task that needs Blood installs the version that this plugin is locked to in the Gradle user home. It downloads the
  * official archive, or copies the one at the path in the Gradle property `marrow.toolchainArchive`, relative to the settings directory.
+ *
+ * The js and wasmJs targets also need `wasm-ld`. The environment variable `BLOOD_WASM_LD` always selects it. Without that variable,
+ * Marrow uses the first executable `wasm-ld` on the PATH, but only if it reports LLD 23 or later. Otherwise the web task installs LLD
+ * in the Gradle user home.
  */
 class MarrowPlugin : Plugin<Project> {
     override fun apply(project: Project) {
@@ -345,9 +349,8 @@ private fun packageForAndroid(project: Project, marrow: MarrowExtension, package
     }
 }
 
-/** Like Blood, this ignores an empty variable. */
-private fun ProviderFactory.wasmLinker(): Provider<String> = environmentVariable("BLOOD_WASM_LD").filter(String::isNotEmpty)
-    .orElse(environmentVariable("PATH").map { path -> path.split(':').map { "$it/wasm-ld" }.firstOrNull { File(it).canExecute() } })
+private fun ProviderFactory.wasmLinkerOnPath(): Provider<String> =
+    environmentVariable("PATH").map { path -> path.split(':').map { "$it/wasm-ld" }.firstOrNull { File(it).canExecute() } }
 
 /** The tasks for one Blood package. Registers a task when the first target asks for it. */
 private class MarrowTasks(
@@ -425,7 +428,7 @@ private class MarrowTasks(
         project.tasks.register<BuildBlood>("buildBlood$taskSuffix${target.taskSuffix}") {
             library.set(this@MarrowTasks.library)
             source.set(this@MarrowTasks.source)
-            toolchainCache.set(project.gradle.gradleUserHomeDir.resolve("caches/marrow/blood"))
+            toolCache.set(project.gradle.gradleUserHomeDir.resolve("caches/marrow"))
             toolchainArchive.set(
                 project.layout.settingsDirectory.file(project.providers.gradleProperty(BloodInstaller.ARCHIVE_PROPERTY)),
             )
@@ -437,7 +440,11 @@ private class MarrowTasks(
             requestedToolchain.set(project.providers.environmentVariable("BLOOD_TOOLCHAIN"))
             this.target.set(target)
             if (target == BloodTarget.ANDROID) ndk.set(marrow.ndk)
-            if (target.isWeb) wasmLinker.set(project.providers.wasmLinker())
+            if (target.isWeb) {
+                // Like Blood, this ignores an empty variable.
+                requestedWasmLinker.set(project.providers.environmentVariable("BLOOD_WASM_LD").filter(String::isNotEmpty))
+                wasmLinkerOnPath.set(project.providers.wasmLinkerOnPath())
+            }
             if (target.isLinux) {
                 val kotlinNative = project.tasks.named<KotlinNativeDownloadTask>("downloadKotlinNativeDistribution")
                 llvmBin.set(marrow.llvmBin.map { it.asFile.path })

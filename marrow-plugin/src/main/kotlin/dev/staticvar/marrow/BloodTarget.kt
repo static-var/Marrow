@@ -6,8 +6,8 @@ import dev.staticvar.marrow.bindings.LibraryNames
  * What to build for one Kotlin target. The js and wasmJs targets share [WEB].
  *
  * The first configured entry supplies the header for the shared Kotlin sources, so targets that need fewer tools come first.
- * Linux comes late to keep its linker out of builds for the other platforms. The web comes last because Marrow does not install
- * its linker, and because its header does not declare the runtime functions that the C code for the other targets calls.
+ * Linux and the web come late to keep their linkers out of builds for the other platforms. The web comes last because its header
+ * does not declare the runtime functions that the C code for the other targets calls.
  */
 enum class BloodTarget(internal val triple: String, internal val emit: String) {
     JVM("macos-arm64", "cdylib"),

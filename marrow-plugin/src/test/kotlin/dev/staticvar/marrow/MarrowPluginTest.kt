@@ -29,13 +29,11 @@ private val gradleHome = File(System.getProperty("consumer.gradle.home")).apply 
 }
 private val dependencyCache = "GRADLE_RO_DEP_CACHE" to "${System.getProperty("gradle.home")}/caches"
 
+/** Hides the tools that only some computers have, such as a `wasm-ld`. */
+private val withoutTools = mapOf("PATH" to "/usr/bin:/bin")
+
 private val root = File(System.getProperty("consumer.dir")).apply {
     toPath().deleteRecursively()
-}
-
-private val wasmLinker by lazy {
-    System.getenv("BLOOD_WASM_LD") ?: System.getenv("PATH").split(':').map { "$it/wasm-ld" }.firstOrNull { File(it).canExecute() }
-        ?: error("The tests of the web targets need wasm-ld. Install it with: brew install lld")
 }
 
 /** Applies the published plugin by its exact version in a project that has nothing else from this repository. Requires an Apple silicon Mac. */
@@ -46,6 +44,7 @@ class MarrowPluginTest {
     private val lockFile = root.resolve("package.lock")
     private val linked = root.resolve("linked")
     private val toolchains = gradleHome.resolve("caches/marrow/blood")
+    private val linkers = gradleHome.resolve("caches/marrow/lld")
     private val fullJdk = File(System.getProperty("java.home"))
     private var environment = emptyMap<String, String>()
 
@@ -740,7 +739,7 @@ class MarrowPluginTest {
     @Test fun bindsEveryPackageForWebTargetsWithOtherNames() {
         writeSiblingPackages()
         replaceTargets("    js(\"browser\") { nodejs() }\n    wasmJs(\"wasmWasi\") { nodejs() }\n")
-        environment = mapOf("BLOOD_WASM_LD" to wasmLinker)
+        environment = withoutTools
         val run = arrayOf("generateMarrowBindings", "browserNodeTest", "wasmWasiNodeTest", "--configuration-cache")
         val tasks = gradle(*run).build().tasks.map { it.path }
         assertEquals(listOf(":buildBloodAudioDecoderWeb", ":buildBloodAudioInputWeb"), tasks.filter { "buildBlood" in it }.sorted())
@@ -752,38 +751,57 @@ class MarrowPluginTest {
 
     @Test fun needsTheWasmLinkerOnlyForWebTargets() {
         addWebTargets()
+        linkers.toPath().deleteRecursively()
+        assertEquals(null, gradle("jvmJar", "compileKotlinMacosArm64").build().outcome("buildBloodWeb"))
+        assertFalse(linkers.exists())
+
         val build = arrayOf("buildBloodWeb", "--configuration-cache")
-        val tools = root.resolve("tools")
-        fun writeLinker(name: String) = tools.resolve(name).apply {
-            parentFile.mkdirs()
-            appendText("#!/bin/sh\nexec '$wasmLinker' \"$@\"\n")
+        val missing = gradle(*build, "--offline").buildAndFail().output
+        assertContains(missing, "Marrow needs LLD")
+        assertContains(missing, "the build is offline")
+        assertContains(missing, "BLOOD_WASM_LD")
+        assertEquals(TaskOutcome.SUCCESS, gradle(*build).build().outcome("buildBloodWeb"))
+
+        root.resolve("blood/probe.blood").appendText("// changed\n")
+        assertEquals(TaskOutcome.SUCCESS, gradle(*build, "--offline").build().outcome("buildBloodWeb"))
+        linkers.toPath().deleteRecursively()
+        assertEquals(TaskOutcome.UP_TO_DATE, gradle(*build, "--offline").build().outcome("buildBloodWeb"))
+        assertFalse(linkers.exists())
+    }
+
+    @Test fun selectsAWasmLinkerThatIsNewEnough() {
+        addWebTargets()
+        val build = arrayOf("buildBloodWeb", "--configuration-cache")
+        gradle(*build).build()
+        val installed = linkers.walk().single { it.name == "wasm-ld" }
+        val tools = root.resolve("tools").apply { mkdirs() }
+        val used = tools.resolve("used")
+        fun writeLinker(name: String, version: String, status: Int = 0) = tools.resolve(name).apply {
+            writeText("#!/bin/sh\n[ \"$1\" = --version ] && echo 'LLD $version' && exit $status\necho $name > '$used'\nexec '$installed' \"$@\"\n")
             setExecutable(true)
         }
-        fun select(variable: String) {
-            environment = mapOf("PATH" to "$tools:/usr/bin:/bin", "BLOOD_WASM_LD" to variable)
+        /** The name of the linker that this test wrote and Blood ran, or null for the one that Marrow installed. */
+        fun linker(requested: String = ""): String? {
+            used.delete()
+            environment = mapOf("PATH" to "$tools:/usr/bin:/bin", "BLOOD_WASM_LD" to requested)
+            assertEquals(TaskOutcome.SUCCESS, gradle(*build).build().outcome("buildBloodWeb"))
+            assertEquals(TaskOutcome.UP_TO_DATE, gradle(*build).build().outcome("buildBloodWeb"))
+            return used.takeIf(File::exists)?.readText()?.trim()
         }
 
-        select("")
-        assertEquals(null, gradle("jvmJar", "compileKotlinMacosArm64").build().outcome("buildBloodWeb"))
-        val missing = gradle(*build).buildAndFail().output
-        assertContains(missing, "Marrow needs wasm-ld for the js and wasmJs targets, but it is not on the PATH")
-        assertContains(missing, "brew install lld")
+        writeLinker("wasm-ld", "22.1.8")
+        assertEquals(null, linker())
+        writeLinker("wasm-ld", "24.1.0", status = 1)
+        assertEquals(null, linker())
+        writeLinker("wasm-ld", "24.1.0")
+        assertEquals("wasm-ld", linker())
+        assertEquals("other-ld", linker(requested = writeLinker("other-ld", "22.1.8").path))
         for (invalid in listOf("/missing/wasm-ld", "/usr/bin")) {
-            select(invalid)
+            environment = environment + ("BLOOD_WASM_LD" to invalid)
             val output = gradle(*build).buildAndFail().output
             assertContains(output, "Reusing configuration cache.")
             assertContains(output, "BLOOD_WASM_LD is '$invalid', which is not an executable file")
         }
-
-        fun outcome() = gradle(*build).build().outcome("buildBloodWeb")
-        select("")
-        writeLinker("wasm-ld")
-        assertEquals(TaskOutcome.SUCCESS, outcome())
-        assertEquals(TaskOutcome.UP_TO_DATE, outcome())
-        writeLinker("wasm-ld")
-        assertEquals(TaskOutcome.SUCCESS, outcome())
-        select(writeLinker("other-ld").path)
-        assertEquals(TaskOutcome.SUCCESS, outcome())
     }
 
     @Test fun frameworkOfAnotherModuleHasTheMinimumThatBloodNeeds() {
@@ -877,7 +895,7 @@ class MarrowPluginTest {
 
     private fun addWebTargets() {
         buildScript.edit("    macosArm64()\n", "    macosArm64()\n    js { nodejs() }\n    wasmJs { nodejs() }\n")
-        environment = mapOf("BLOOD_WASM_LD" to wasmLinker)
+        environment = withoutTools
     }
 
     /** The bound package depends on `shared` by its path, and `shared` depends on `deep` by its name. */
