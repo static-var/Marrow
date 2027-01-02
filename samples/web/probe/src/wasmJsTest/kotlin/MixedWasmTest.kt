@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalWasmInterop::class)
+@file:OptIn(ExperimentalWasmJsInterop::class, ExperimentalWasmInterop::class)
 
 package probe
 
