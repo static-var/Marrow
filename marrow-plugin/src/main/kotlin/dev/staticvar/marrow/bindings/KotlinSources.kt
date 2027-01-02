@@ -73,14 +73,15 @@ internal val BindingSpec.trappedMessage get() = "$objectName is closed after a f
  * Every member except `size` throws `IllegalStateException` after the block and on another thread. A trap closes all open blocks
  * of the package on its thread. Until the outermost one ends, the functions of the object throw this exception too.
  */
-internal fun StringBuilder.appendMemoryTypes(spec: BindingSpec, modifier: String = "") {
-    fun appendType(name: String, members: List<String>) {
+internal fun StringBuilder.appendMemoryTypes(spec: BindingSpec, modifier: String = "", platformMembers: List<String> = emptyList()) {
+    fun appendType(name: String, members: List<String>, others: List<String> = emptyList()) {
         appendLine()
         appendLine("    ${modifier}sealed interface $name {")
-        members.forEach { appendLine("        $modifier$it") }
+        (members.map { modifier + it } + others).forEach { appendLine("        $it") }
         appendLine("    }")
     }
-    appendType("Memory", listOf("fun bytes(size: _Int): Bytes") + spec.memoryFunctions.map { it.memorySignature })
+    val calls = spec.memoryFunctions.flatMap { call -> listOf(call.memorySignature) + call.mixedArraySets.map { call.memorySignature(it) } }
+    appendType("Memory", listOf("fun bytes(size: _Int): Bytes") + calls)
     appendType(
         "Bytes",
         listOf(
@@ -90,23 +91,23 @@ internal fun StringBuilder.appendMemoryTypes(spec: BindingSpec, modifier: String
             "fun copyFrom(source: _ByteArray)",
             "fun copyInto(destination: _ByteArray)",
         ),
+        platformMembers,
     )
 }
 
-internal fun StringBuilder.appendMemoryCall(function: BoundFunction, appendCall: () -> Unit) {
-    appendLine("        override ${function.memorySignature} {")
-    appendLine("            _checkOpen()")
-    for ((i, slice) in function.slices) appendLine("            val _arg$i = _storage(${slice.escapedName})")
-    appendArgumentChecks(function, "buffers", "            ")
-    appendCall()
-    appendLine("        }")
+internal fun StringBuilder.appendArgumentChecks(function: BoundFunction, kind: String, indent: String) {
+    appendAliasChecks(function, kind, indent)
+    appendOffsetChecks(function, indent)
 }
 
-internal fun StringBuilder.appendArgumentChecks(function: BoundFunction, kind: String, indent: String) {
+internal fun StringBuilder.appendAliasChecks(function: BoundFunction, kind: String, indent: String) {
     for ((a, b) in function.exclusivePairs) {
         val (first, second) = function.parameters[a].escapedName to function.parameters[b].escapedName
         appendLine("${indent}_require($first !== $second) { \"${function.aliasMessage(a, b, kind)}\" }")
     }
+}
+
+internal fun StringBuilder.appendOffsetChecks(function: BoundFunction, indent: String) {
     for (parameter in function.parameters.filter { it.hasOffset }) {
         appendLine("${indent}_require(${parameter.offsetName} in 0..${parameter.escapedName}.size) { \"${parameter.offsetMessage}\" }")
     }
@@ -260,12 +261,16 @@ private val BindingSpec.signatureTypes
         function.parameters.flatMap { it.kotlinArguments }.map { (_, type) -> type } + listOfNotNull(function.returns?.kotlin)
     }.map { "kotlin.$it" }
 
-private val BoundFunction.kotlinSignature get() = signature { "_$it" }
+private val BoundFunction.kotlinSignature get() = memorySignature(parameters.indices.toSet())
 
-internal val BoundFunction.memorySignature get() = signature { if (it == "ByteArray") "Bytes" else "_$it" }
+internal val BoundFunction.memorySignature get() = memorySignature(emptySet())
 
-private fun BoundFunction.signature(alias: (String) -> String) =
-    "fun $kotlinName(${parameters.flatMap { it.kotlinArguments }.joinToString { (name, type) -> "$name: ${alias(type)}" }})$kotlinResult"
+internal fun BoundFunction.memorySignature(arrays: Set<Int>): String {
+    val arguments = parameters.withIndex().flatMap { (i, parameter) ->
+        parameter.kotlinArguments.map { (name, type) -> "$name: ${if (type == "ByteArray" && i !in arrays) "Bytes" else "_$type"}" }
+    }
+    return "fun $kotlinName(${arguments.joinToString()})$kotlinResult"
+}
 
 /** The name and the type of each Kotlin argument. */
 private val Parameter.kotlinArguments

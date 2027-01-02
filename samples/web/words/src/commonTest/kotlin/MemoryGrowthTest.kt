@@ -12,4 +12,19 @@ class MemoryGrowthTest {
             assertFailsWith<ArithmeticException> { Words.averageBytes("") }
         }
     }
+
+    @Test fun readsAnArrayFromMemoryThatGrewDuringTheCall() {
+        val text = "ab  ".repeat(25_000).encodeToByteArray()
+        val tidied = ("ab ".repeat(24_999) + "ab").encodeToByteArray()
+        repeat(2) {
+            val out = ByteArray(tidied.size)
+            Bindings.withMemory {
+                val input = bytes(text.size)
+                input.copyFrom(text)
+                tidy(input, out)
+            }
+            assertContentEquals(tidied, out)
+            assertFailsWith<ArithmeticException> { Words.averageBytes("") }
+        }
+    }
 }

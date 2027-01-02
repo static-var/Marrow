@@ -1,6 +1,6 @@
 package dev.staticvar.marrow.bindings
 
-private const val TRIPLE_QUOTES = "\"\"\""
+internal const val TRIPLE_QUOTES = "\"\"\""
 
 internal fun StringBuilder.appendWebMemory(spec: BindingSpec, interop: WebInterop) {
     appendLine()
@@ -12,27 +12,20 @@ internal fun StringBuilder.appendWebMemory(spec: BindingSpec, interop: WebIntero
     appendLine("    }")
     appendLine()
     appendLine("    private class _Result<R>(val value: R)")
-    appendMemoryTypes(spec, "actual ")
+    appendMemoryTypes(spec, "actual ", jsAndWasmOnlyBytesMembers)
     appendLine()
     appendLine(scopeSource(spec).trimIndent().prependIndent("    "))
-    for (function in spec.memoryFunctions) {
-        val call = function.webCall(interop) { (i, slice) -> if (slice.hasOffset) "_arg$i + ${slice.offsetName}" else "_arg$i" }
+    for (function in spec.memoryFunctions) for (arrays in listOf(emptySet<Int>()) + function.mixedArraySets) {
         appendLine()
-        appendMemoryCall(function) {
-            appendLine("            val _blood = _take()")
-            appendLine("            $call")
-            appendLine("            _checkTrap(_blood, \"${function.symbol}\")")
-            appendLine("            _give(_blood)")
-            function.returns?.let { appendLine("            return ${interop.fromJavaScript(it, "_result")}") }
-        }
+        appendMemoryCall(function, arrays, interop::shadowArray) { appendWebMemoryCall(spec, function, arrays, interop) }
     }
     appendLine("    }")
     appendLine()
-    appendLine(bufferSource.trimIndent().prependIndent("    "))
+    appendLine(bufferSource(interop).trimIndent().prependIndent("    "))
 }
 
 internal fun webMemorySources(spec: BindingSpec, interop: WebInterop) =
-    listOf(sharedOwnerSource(spec), blockSource, memoryChecks, interop.transferSource)
+    listOf(sharedOwnerSource(spec), blockSource, memoryChecks, interop.transferSource, jsBytesSource)
 
 private fun scopeSource(spec: BindingSpec) = """
     private class _Scope(val _state: _JsAny) : Memory {
@@ -55,7 +48,7 @@ private fun scopeSource(spec: BindingSpec) = """
 
 private const val INVALID_BYTE = Byte.MAX_VALUE + 1
 
-private const val bufferSource = """
+private fun bufferSource(interop: WebInterop) = """
     private class _Buffer(val _scope: _Scope, val _pointer: _Int, override val size: _Int) : Bytes {
         override fun get(index: _Int): _Byte {
             val _value = _getByte(_scope._state, _pointer, size, index)
@@ -74,15 +67,16 @@ private const val bufferSource = """
 
         override fun copyFrom(source: _ByteArray) {
             _scope._checkOpen()
-            _checkCopy(source.size, size)
+${interop.shadowArray("source")}            _checkCopy(source.size, size)
             _copyFrom(_scope._state, _pointer, source)
         }
 
         override fun copyInto(destination: _ByteArray) {
             _scope._checkOpen()
-            _checkCopy(size, destination.size)
+${interop.shadowArray("destination")}            _checkCopy(size, destination.size)
             _copyInto(_scope._state, _pointer, destination, size)
         }
+$jsBytesOverrides
     }
 """
 
@@ -239,100 +233,20 @@ private const val blockSource = """
         }$TRIPLE_QUOTES)
 """
 
+/** A caller can give an array its own `length` or `set`. `_fixedView` has the same bytes, a fixed size and only built-in members. */
 internal const val jsTransferSource = """
+    private fun _fixedView(_array: _ByteArray): _ByteArray =
+        _js($TRIPLE_QUOTES{
+            const arrays = Object.getPrototypeOf(Int8Array.prototype);
+            const buffer = Reflect.get(arrays, 'buffer', _array);
+            return new Int8Array(buffer, Reflect.get(arrays, 'byteOffset', _array), Reflect.get(arrays, 'length', _array));
+        }$TRIPLE_QUOTES)
+
     private fun _copyFrom(_state: _JsAny, _pointer: _Int, _source: _ByteArray) {
         _js("_state.owner.blood.view.set(_source, _pointer >>> 0)")
     }
 
     private fun _copyInto(_state: _JsAny, _pointer: _Int, _destination: _ByteArray, _size: _Int) {
-        _js("_destination.set(_state.owner.blood.view.subarray(_pointer >>> 0, (_pointer >>> 0) + _size))")
+        _js("_destination.set(new Int8Array(_state.owner.blood.view.buffer, _pointer >>> 0, _size))")
     }
 """
-
-/** A multiple of 12, so a block has whole arguments, results and words. */
-private const val TRANSFER_BLOCK_BYTES = 96
-
-/**
- * The bytes of a scoped copy cross as numbers. Linear memory would need a cleanup, which a full stack can prevent.
- *
- * An argument has three bytes, because Chrome allocates memory for an integer of more than 31 bits. A result has six, which a
- * `Double` holds exactly.
- */
-internal val wasmJsTransferSource = """
-    private fun _copyFrom(_state: _JsAny, _pointer: _Int, _source: _ByteArray) {
-        val _size = _source.size
-        if (_size < $TRANSFER_BLOCK_BYTES) {
-            for (_i in 0..<_size) _setByte(_state, _pointer, _size, _i, _source[_i].toInt())
-            return
-        }
-        val _view = _view(_state, _pointer, _size)
-        _writeBlocks(_view, _source, 0, (_size - 1) / $TRANSFER_BLOCK_BYTES)
-        _writeBlocks(_view, _source, _size - $TRANSFER_BLOCK_BYTES, 1)
-    }
-
-    private fun _copyInto(_state: _JsAny, _pointer: _Int, _destination: _ByteArray, _size: _Int) {
-        if (_size < $TRANSFER_BLOCK_BYTES) {
-            for (_i in 0..<_size) _destination[_i] = _getByte(_state, _pointer, _size, _i).toByte()
-            return
-        }
-        val _view = _view(_state, _pointer, _size)
-        _readBlocks(_view, _destination, 0, (_size - 1) / $TRANSFER_BLOCK_BYTES)
-        _readBlocks(_view, _destination, _size - $TRANSFER_BLOCK_BYTES, 1)
-    }
-
-    private fun _view(_state: _JsAny, _pointer: _Int, _size: _Int): _JsAny =
-        _js("new DataView(_state.owner.blood.view.buffer, _pointer >>> 0, _size)")
-
-    private fun _writeBlocks(_view: _JsAny, _source: _ByteArray, _start: _Int, _count: _Int) {
-        val _block = _ByteArray($TRANSFER_BLOCK_BYTES)
-        for (_i in 0..<_count) {
-            val _from = _start + _i * $TRANSFER_BLOCK_BYTES
-            _source._copyInto(_block, 0, _from, _from + $TRANSFER_BLOCK_BYTES)
-            _write(
-                _view, _from,
-                ${(0..<TRANSFER_BLOCK_BYTES step 3).joinToString(",\n                ") { "_block._three($it, ${it + 1}, ${it + 2})" }},
-            )
-        }
-    }
-
-    private fun _readBlocks(_view: _JsAny, _destination: _ByteArray, _start: _Int, _count: _Int) {
-        val _block = _ByteArray($TRANSFER_BLOCK_BYTES)
-        for (_i in 0..<_count) {
-            val _from = _start + _i * $TRANSFER_BLOCK_BYTES
-            _eachSix { _a, _b, _c, _d, _e, _f ->
-                val _value = _read(_view, _from + _a).toLong()
-                val _low = _value.toInt()
-                val _high = (_value shr 32).toInt()
-                _block._put(_a, _low)
-                _block._put(_b, _low shr 8)
-                _block._put(_c, _low shr 16)
-                _block._put(_d, _low shr 24)
-                _block._put(_e, _high)
-                _block._put(_f, _high shr 8)
-            }
-            _block._copyInto(_destination, _from)
-        }
-    }
-
-    @kotlin.Suppress("NOTHING_TO_INLINE")
-    private inline fun _ByteArray._three(_a: _Int, _b: _Int, _c: _Int): _Int =
-        (_at(_a) and 255) or ((_at(_b) and 255) shl 8) or (_at(_c) shl 16)
-
-    private inline fun _eachSix(_action: (_Int, _Int, _Int, _Int, _Int, _Int) -> _Unit) {
-        ${(0..<TRANSFER_BLOCK_BYTES step 6).joinToString("\n        ") { "_action($it, ${it + 1}, ${it + 2}, ${it + 3}, ${it + 4}, ${it + 5})" }}
-    }
-
-    private fun _write(_view: _JsAny, _start: _Int, ${(0..<TRANSFER_BLOCK_BYTES / 3).joinToString { "_value$it: _Int" }}) {
-        _js("{ ${writeBlock()} }")
-    }
-
-    private fun _read(_view: _JsAny, _start: _Int): _Double =
-        _js("_view.getUint16(_start, true) + _view.getUint32(_start + 2, true) * 65536")
-"""
-
-/** Four arguments fill three words. */
-private fun writeBlock() = (0..<TRANSFER_BLOCK_BYTES step 12).joinToString("; ") { start ->
-    val (a, b, c, d) = List(4) { "_value${start / 3 + it}" }
-    val words = listOf("$a & 0xFFFFFF | $b << 24", "$b >> 8 & 0xFFFF | $c << 16", "$c >> 16 & 0xFF | $d << 8")
-    words.withIndex().joinToString("; ") { (i, word) -> "_view.setInt32(_start + ${start + 4 * i}, $word, true)" }
-}

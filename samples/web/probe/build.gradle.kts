@@ -52,4 +52,6 @@ kotlin {
         )
         dependencies { implementation(kotlin("test")) }
     }
+    sourceSets.jsTest { kotlin.srcDir("src/jsAndWasmTest/kotlin") }
+    sourceSets.wasmJsTest { kotlin.srcDir("src/jsAndWasmTest/kotlin") }
 }

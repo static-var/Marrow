@@ -15,12 +15,12 @@ internal const val NATIVE_MARK_TRAPPED = "_Thread._markTrapped()"
 internal fun StringBuilder.appendNativeMemory(spec: BindingSpec) {
     appendMemoryTypes(spec, "actual ")
     append(scopeSource(spec))
-    for (function in spec.memoryFunctions) {
+    for (function in spec.memoryFunctions) for (arrays in listOf(emptySet<Int>()) + function.mixedArraySets) {
         appendLine()
-        appendMemoryCall(function) {
+        appendMemoryCall(function, arrays) {
             val arguments = function.parameters.withIndex().flatMap { (i, parameter) ->
-                if (parameter is Value) listOf(parameter.escapedName)
-                else listOfNotNull("_arg$i", parameter.offsetName.takeIf { parameter.hasOffset })
+                val argument = if (parameter is Value || i in arrays) parameter.escapedName else "_arg$i"
+                listOfNotNull(argument, parameter.offsetName.takeIf { parameter.hasOffset })
             }
             val result = if (function.returns == null) "" else "return "
             appendLine("            ${result}_Bindings.${function.kotlinName}(${arguments.joinToString()})")

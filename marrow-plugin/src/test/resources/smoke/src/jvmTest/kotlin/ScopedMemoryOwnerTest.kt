@@ -80,18 +80,25 @@ class ScopedMemoryOwnerTest {
 
     @Test fun aThreadSeesOnlyItsOwnScopesAndTraps() {
         Probe.withMemory {
+            val outer = this
             val buffer = bytes(1)
+            val array = byteArrayOf(6)
             onNewThread {
                 assertFailsWith<IllegalStateException> { buffer[0] }
                 assertFailsWith<IllegalStateException> { bytes(0) }
                 Probe.withMemory {
                     val own = bytes(1)
                     assertFailsWith<IllegalStateException> { halveByte(buffer, 0, own) }
+                    assertFailsWith<IllegalStateException> { halveByte(buffer, 0, array) }
+                    assertFailsWith<IllegalStateException> { halveByte(array, 0, buffer) }
+                    assertFailsWith<IllegalStateException> { outer.halveByte(own, 0, array) }
+                    assertFailsWith<IllegalStateException> { outer.halveByte(array, 0, own) }
                     assertFailsWith<ArithmeticException> { Probe.shadow(6, 0) }
                     assertFailsWith<IllegalStateException> { own[0] }
                 }
             }
             assertEquals(0, buffer[0])
+            assertEquals(6, array[0])
             assertEquals(3, Probe.shadow(6, 2))
         }
     }
